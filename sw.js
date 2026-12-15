@@ -1,7 +1,7 @@
 // Offline support: the page from the network when it can, everything else from cache.
 // The wind readings themselves are kept by the page (localStorage), so the last ones show offline.
 // Bump CACHE when files are added or removed.
-const CACHE = 'wind-v1';
+const CACHE = 'wind-v2';
 const FILES = [
     './',
     'index.html',

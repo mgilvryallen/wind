@@ -556,7 +556,13 @@
         const timer = setTimeout(() => ctrl.abort(), 20000);
         try {
             const res = await fetch(url, { signal: ctrl.signal });
-            if (!res.ok) throw new Error(`${what || 'The data server'} answered ${res.status}`);
+            if (!res.ok) {
+                let reason = '';
+                try { reason = (await res.json()).reason || ''; } catch (e) { /* not JSON */ }
+                const err = new Error(`${what || 'The data server'} answered ${res.status}${reason ? ': ' + reason : ''}`);
+                err.limit = res.status === 429 || /limit/i.test(reason);
+                throw err;
+            }
             return await res.json();
         } finally {
             clearTimeout(timer);
@@ -2128,7 +2134,9 @@
             $('speed').textContent = '';
             $('fromText').textContent = '';
             $('arrow').style.display = 'none';
-            $('note').textContent = 'Couldn’t reach the wind data just now. It loads when you’re back online.';
+            $('note').textContent = wi.reason && wi.reason.limit
+                ? 'The weather service has had too many requests from this network today, so the wind can’t load until it resets.'
+                : 'Couldn’t reach the wind data just now. It loads when you’re back online.';
             $('source').textContent = '';
         } else {
             renderText();
@@ -2219,12 +2227,12 @@
         paint();
         if (Date.now() - lastCheck > 15 * 60000) { lastCheck = Date.now(); place.here ? followMe(true) : load(true); }
     });
-    // Every minute the words and field follow the clock; every 5 the light; every 30 new data
+    // Every minute the words and field follow the clock; every 5 the light; every hour new data (the forecast updates hourly)
     let minuteCount = 0;
     setInterval(() => {
         if (document.visibilityState !== 'visible' || !wind) return;
         minuteCount++;
-        if (Date.now() - lastCheck > 30 * 60000) { lastCheck = Date.now(); place.here ? followMe(true) : load(true); return; }
+        if (Date.now() - lastCheck > 60 * 60000) { lastCheck = Date.now(); place.here ? followMe(true) : load(true); return; }
         if (viewT == null) { reading = buildReading(); renderText(); }
         if (minuteCount % 5 === 0) { drawScene(); drawStrip(); }
     }, 60000);
