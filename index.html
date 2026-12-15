@@ -1,0 +1,2251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Wind</title>
+    <meta name="description" content="The wind where you are, drawn as lines of air drifting over a map of the land: speed, gusts and direction, with cloud shadows passing and birds riding it. Pick any place in the world or follow your location, and drag along the bottom to see the wind through tomorrow.">
+    <meta name="theme-color" content="#ece5d3">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Wind">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
+    <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="icons/icon-180.png">
+    <style>
+        @font-face {
+            font-family: 'Rug Pull';
+            src: url('fonts/TAYRugPull.otf') format('opentype');
+            font-display: swap;
+        }
+
+        @font-face {
+            font-family: 'Lumios Typewriter';
+            src: url('fonts/LumiosTypewriter-Old.ttf') format('truetype');
+            font-display: swap;
+        }
+
+        :root {
+            --ink: #2b3440;
+            --soft: #4f5c6c;
+            --paper: #f6f8fa;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            height: 100%;
+            overflow: hidden;
+            background: #ece5d3;
+        }
+
+        body {
+            font-family: 'Lumios Typewriter', Georgia, serif;
+            color: var(--ink);
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        /* Dark map (night, dusk): light words */
+        body.night {
+            --ink: #f1ece6;
+            --soft: #c3c8d2;
+        }
+
+        canvas#scene {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .reading {
+            position: fixed;
+            top: calc(26px + env(safe-area-inset-top));
+            left: calc(24px + env(safe-area-inset-left));
+            right: calc(24px + env(safe-area-inset-right));
+            pointer-events: none;
+            transition: opacity 1.2s ease;
+            text-shadow: 0 0 14px rgba(246, 240, 228, 0.9), 0 0 4px rgba(246, 240, 228, 0.7);
+        }
+
+        body.night .reading {
+            text-shadow: 0 0 14px rgba(15, 20, 32, 0.9), 0 0 4px rgba(15, 20, 32, 0.7);
+        }
+
+        .station {
+            pointer-events: auto;
+            display: inline-block;
+            font-size: 15px;
+            letter-spacing: 0.02em;
+            color: var(--soft);
+            background: none;
+            border: 0;
+            font-family: inherit;
+            padding: 6px 0;
+            cursor: pointer;
+            text-shadow: inherit;
+        }
+
+        .station::after {
+            content: ' ›';
+            opacity: 0.6;
+        }
+
+        .speed {
+            font-family: 'Rug Pull', Georgia, serif;
+            font-weight: normal;
+            font-size: clamp(64px, 22vw, 120px);
+            line-height: 0.95;
+            margin-top: 2px;
+            pointer-events: auto;
+            cursor: pointer;
+            display: inline-block;
+        }
+
+        .speed small {
+            font-size: 0.28em;
+            margin-left: 0.14em;
+            color: var(--soft);
+        }
+
+        .from {
+            margin-top: 4px;
+            font-family: 'Rug Pull', Georgia, serif;
+            font-size: 24px;
+            line-height: 1.15;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .from svg {
+            flex: none;
+            width: 22px;
+            height: 22px;
+            transition: transform 1.2s ease;
+        }
+
+        .note {
+            margin-top: 10px;
+            font-size: 15px;
+            line-height: 1.45;
+            color: var(--soft);
+            max-width: 23em;
+            text-wrap: pretty;
+        }
+
+        .source {
+            margin-top: 8px;
+            font-size: 12.5px;
+            line-height: 1.4;
+            color: var(--soft);
+            opacity: 0.85;
+            max-width: 26em;
+        }
+
+        .loading .reading, .loading .alert, .loading .strip {
+            opacity: 0;
+        }
+
+        /* Strong wind */
+        .alert {
+            position: fixed;
+            left: calc(16px + env(safe-area-inset-left));
+            right: calc(16px + env(safe-area-inset-right));
+            bottom: calc(84px + env(safe-area-inset-bottom));
+            max-width: 560px;
+            margin: 0 auto;
+            padding: 13px 16px 14px;
+            border-radius: 14px;
+            font-size: 15px;
+            line-height: 1.4;
+            color: #fff;
+            background: #d8352a;
+            box-shadow: 0 6px 28px rgba(40, 10, 10, 0.35);
+            transform: translateY(calc(100% + 120px));
+            opacity: 0;
+            visibility: hidden;
+            transition: transform 0.6s ease, opacity 0.8s ease, visibility 0s linear 0.8s;
+            cursor: pointer;
+            z-index: 3;
+        }
+
+        .alert.show {
+            transform: none;
+            opacity: 1;
+            visibility: visible;
+            transition: transform 0.6s ease, opacity 0.8s ease;
+        }
+
+        .alert b {
+            display: block;
+            font-family: 'Rug Pull', Georgia, serif;
+            font-weight: normal;
+            font-size: 21px;
+            margin-bottom: 3px;
+            letter-spacing: 0.01em;
+        }
+
+        .alert small {
+            display: block;
+            margin-top: 5px;
+            font-size: 12px;
+            opacity: 0.85;
+        }
+
+        .alert.amber {
+            background: #e8942f;
+            color: #2a1a08;
+            box-shadow: 0 6px 28px rgba(60, 35, 5, 0.3);
+        }
+
+        /* The day strip: drag along it to see the wind at another hour */
+        .strip {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            height: calc(66px + env(safe-area-inset-bottom));
+            padding-bottom: env(safe-area-inset-bottom);
+            touch-action: none;
+            cursor: ew-resize;
+            transition: opacity 1.2s ease;
+            z-index: 2;
+        }
+
+        .strip canvas {
+            display: block;
+            width: 100%;
+            height: 66px;
+        }
+
+        /* Sheets: the place picker and the details */
+        .sheet {
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            max-height: 86vh;
+            max-height: 86dvh;
+            background: var(--paper);
+            color: #2b3440;
+            border-radius: 18px 18px 0 0;
+            box-shadow: 0 -8px 40px rgba(20, 30, 45, 0.18);
+            transform: translateY(105%);
+            transition: transform 0.35s ease;
+            display: flex;
+            flex-direction: column;
+            padding-bottom: env(safe-area-inset-bottom);
+            z-index: 5;
+            max-width: 640px;
+            margin: 0 auto;
+            text-shadow: none;
+        }
+
+        .sheet.open {
+            transform: none;
+        }
+
+        .sheet-head {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 16px 18px 10px;
+        }
+
+        .sheet-head h2 {
+            flex: 1;
+            font-family: 'Rug Pull', Georgia, serif;
+            font-weight: normal;
+            font-size: 24px;
+            color: #2b3440;
+        }
+
+        .close {
+            border: 0;
+            background: none;
+            font: inherit;
+            font-size: 15px;
+            color: #5b6878;
+            padding: 10px 4px 10px 12px;
+            cursor: pointer;
+        }
+
+        .sheet-body {
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            padding: 0 18px 22px;
+            -webkit-user-select: text;
+            user-select: text;
+        }
+
+        .search-row {
+            display: flex;
+            gap: 8px;
+            padding: 0 18px 10px;
+        }
+
+        .search-row input {
+            flex: 1;
+            font: inherit;
+            font-size: 16px;
+            padding: 10px 12px;
+            border: 1px solid #c9d2dc;
+            border-radius: 10px;
+            background: #fff;
+            color: #2b3440;
+            min-width: 0;
+        }
+
+        .btn {
+            font: inherit;
+            font-size: 15px;
+            padding: 10px 14px;
+            border-radius: 10px;
+            border: 1px solid #c9d2dc;
+            background: #fff;
+            color: #2b3440;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .list button {
+            display: flex;
+            width: 100%;
+            align-items: baseline;
+            gap: 10px;
+            text-align: left;
+            font: inherit;
+            font-size: 16px;
+            color: #2b3440;
+            background: none;
+            border: 0;
+            border-bottom: 1px solid #e3e8ee;
+            padding: 12px 2px;
+            cursor: pointer;
+        }
+
+        .list button.current {
+            font-weight: bold;
+        }
+
+        .list .name {
+            flex: 1;
+        }
+
+        .list .meta {
+            font-size: 13px;
+            color: #5b6878;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 50%;
+        }
+
+        .list .section {
+            margin: 0;
+            padding: 16px 2px 6px;
+            font-size: 13px;
+            letter-spacing: 0.04em;
+            color: #6a7684;
+            border-bottom: 1px solid #e3e8ee;
+        }
+
+        .hint {
+            font-size: 13px;
+            color: #5b6878;
+            padding: 10px 2px;
+        }
+
+        .meaning {
+            font-size: 15px;
+            line-height: 1.45;
+            margin-bottom: 14px;
+            padding-left: 12px;
+            border-left: 3px solid #8a99ab;
+        }
+
+        .facts {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 8px 16px;
+            font-size: 15px;
+            margin-bottom: 18px;
+        }
+
+        .facts dt {
+            color: #5b6878;
+        }
+
+        .facts dd {
+            text-align: right;
+        }
+
+        .chart {
+            width: 100%;
+            height: 190px;
+            display: block;
+            margin: 4px 0 6px;
+        }
+
+        .key {
+            font-size: 13px;
+            color: #5b6878;
+            margin-bottom: 18px;
+        }
+
+        .key span {
+            display: inline-block;
+            width: 18px;
+            height: 0;
+            vertical-align: middle;
+            margin: 0 5px 0 0;
+        }
+
+        .key i {
+            display: inline-block;
+            width: 18px;
+            height: 9px;
+            vertical-align: middle;
+            margin: 0 5px 0 0;
+            background: rgba(91, 104, 120, 0.22);
+        }
+
+        .about {
+            font-size: 13px;
+            line-height: 1.5;
+            color: #5b6878;
+            margin-bottom: 16px;
+        }
+
+        .about a {
+            color: inherit;
+        }
+
+        .sheet-foot {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .scrim {
+            position: fixed;
+            inset: 0;
+            background: rgba(20, 30, 45, 0.18);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.35s ease;
+            z-index: 4;
+        }
+
+        .scrim.open {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .sheet, .scrim, .reading, .alert, .from svg { transition: none; }
+        }
+    </style>
+</head>
+<body class="loading">
+    <canvas id="scene" aria-hidden="true"></canvas>
+
+    <div class="reading" id="reading">
+        <button class="station" id="placeBtn" aria-label="Change place">Wind</button>
+        <div><div class="speed" id="speed" aria-live="polite"></div></div>
+        <div class="from" id="from"><svg viewBox="-12 -12 24 24" id="arrow" aria-hidden="true"><path d="M0 -10 L6 6 L0 2.5 L-6 6 Z" fill="currentColor"/></svg><span id="fromText"></span></div>
+        <p class="note" id="note"></p>
+        <p class="source" id="source"></p>
+    </div>
+
+    <div class="alert" id="alert" role="alert"></div>
+
+    <div class="strip" id="strip" aria-label="Drag to see the wind at another hour"><canvas id="stripCanvas"></canvas></div>
+
+    <div class="scrim" id="scrim"></div>
+
+    <section class="sheet" id="picker" aria-label="Choose a place">
+        <div class="sheet-head">
+            <h2>Places</h2>
+            <button class="close" data-close>Done</button>
+        </div>
+        <div class="search-row">
+            <input id="search" type="search" placeholder="A town, city or place" autocomplete="off" spellcheck="false">
+            <button class="btn" id="nearMe">Where I am</button>
+        </div>
+        <div class="sheet-body">
+            <div class="list" id="list"></div>
+        </div>
+    </section>
+
+    <section class="sheet" id="details" aria-label="Details">
+        <div class="sheet-head">
+            <h2 id="detailTitle">Details</h2>
+            <button class="close" data-close>Done</button>
+        </div>
+        <div class="sheet-body">
+            <p class="meaning" id="meaning"></p>
+            <dl class="facts" id="facts"></dl>
+            <svg class="chart" id="chart" role="img" aria-label="Wind speed and gusts over the last half day and the next day and a half"></svg>
+            <p class="key"><span style="border-top: 2px solid #2b3440"></span>wind &nbsp; <i></i>gusts &nbsp; <span style="border-top: 2px dashed #5b6878"></span>forecast</p>
+            <p class="about" id="about"></p>
+            <div class="sheet-foot">
+                <button class="btn" id="changePlace">Change place</button>
+                <button class="btn" id="units">Units</button>
+                <button class="btn" id="refresh">Check for new data</button>
+            </div>
+        </div>
+    </section>
+
+<script>
+{
+    // ---------- sources ----------
+    // Open-Meteo: weather models worldwide (the best one for each place: HRRR in the US, ICON in Europe and so on). No key, answers browsers directly.
+    const WEATHER_API = 'https://api.open-meteo.com/v1/forecast';
+    const ELEVATION_API = 'https://api.open-meteo.com/v1/elevation';
+    const GEO_API = 'https://geocoding-api.open-meteo.com/v1/search';
+    // OpenStreetMap place names through komoot's Photon, for naming "where I am"
+    const REVERSE_API = 'https://photon.komoot.io/reverse';
+
+    const DEFAULT_PLACE = { name: 'Medford', where: 'Oregon', lat: 42.3265, lon: -122.8756, country: 'US' };
+
+    // The map: north up, the shorter side of the screen about 40 km across.
+    // Wind comes from a 7 by 7 grid of points 15 km apart and the land from a 16 by 16 grid of heights, both over 90 km.
+    const VIEW_KM = 40;
+    const BOX_KM = 90;
+    const WN = 7;
+    const EN = 16;
+
+    const $ = id => document.getElementById(id);
+    const canvas = $('scene');
+    const ctx = canvas.getContext('2d');
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const params = new URLSearchParams(location.search);
+    const imperial = /^en-(US|LR|MM)$/i.test(navigator.language || 'en-US');
+
+    // ---------- small helpers ----------
+
+    const store = {
+        get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } },
+        set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* full or blocked: carry on */ } }
+    };
+
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const smooth = t => t * t * (3 - 2 * t);
+
+    function kmBetween(a, b) {
+        const r = Math.PI / 180;
+        const dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+        const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+        return 6371 * 2 * Math.asin(Math.sqrt(h));
+    }
+
+    async function getJSON(url, what) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 20000);
+        try {
+            const res = await fetch(url, { signal: ctrl.signal });
+            if (!res.ok) throw new Error(`${what || 'The data server'} answered ${res.status}`);
+            return await res.json();
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    // Colors as [r, g, b]
+    const hex = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+    const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+    const rgb = (c, a = 1) => `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${a})`;
+    const luma = c => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+    const toHex = c => '#' + c.map(v => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('');
+
+    // ---------- units ----------
+
+    const UNITS = {
+        mph: { k: 2.23694, label: 'mph' },
+        kmh: { k: 3.6, label: 'km/h' },
+        kn: { k: 1.94384, label: 'knots' },
+        ms: { k: 1, label: 'm/s' }
+    };
+    const UNIT_ORDER = ['mph', 'kmh', 'kn', 'ms'];
+    let unit = store.get('wind-unit') || (imperial ? 'mph' : 'kmh');
+    if (!UNITS[unit]) unit = 'mph';
+    const num = ms => Math.round(ms * UNITS[unit].k);
+    const fmt = ms => `${num(ms)} ${UNITS[unit].label}`;
+
+    function compass(deg) {
+        return ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+    }
+
+    // The Beaufort scale, in m/s, with what each step does on land
+    const BEAUFORT = [
+        [0.5, 'Calm', 'Smoke rises straight up.'],
+        [1.6, 'Light air', 'Smoke drifts, but a weather vane won’t turn.'],
+        [3.4, 'Light breeze', 'You feel it on your face, and leaves rustle.'],
+        [5.5, 'Gentle breeze', 'Leaves and twigs keep moving, and a light flag stretches out.'],
+        [8.0, 'Moderate breeze', 'Dust and loose paper lift, and small branches move.'],
+        [10.8, 'Fresh breeze', 'Small trees sway.'],
+        [13.9, 'Strong breeze', 'Big branches move and wires whistle. An umbrella is hard to hold.'],
+        [17.2, 'Near gale', 'Whole trees move, and it’s hard to walk into it.'],
+        [20.8, 'Gale', 'Twigs break off trees.'],
+        [24.5, 'Strong gale', 'Branches and shingles come down.'],
+        [28.5, 'Storm', 'Trees come down.'],
+        [32.7, 'Violent storm', 'Widespread damage.'],
+        [Infinity, 'Hurricane force', 'Devastating.']
+    ];
+    const beaufort = ms => { let i = 0; while (ms >= BEAUFORT[i][0]) i++; return i; };
+
+    // US National Weather Service thresholds: advisory 31 mph or gusts 46, warning 40 mph or gusts 58
+    const ADVISORY = { s: 13.9, g: 20.6 };
+    const WARNING = { s: 17.9, g: 25.9 };
+
+    // ---------- the sun ----------
+
+    // Altitude of the sun (degrees) at a place and time
+    function sunAlt(date, lat, lon) {
+        const r = Math.PI / 180;
+        const d = date.getTime() / 86400000 + 2440587.5 - 2451545.0;
+        const g = (357.529 + 0.98560028 * d) * r;
+        const q = 280.459 + 0.98564736 * d;
+        const L = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * r;
+        const e = (23.439 - 0.00000036 * d) * r;
+        const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
+        const dec = Math.asin(Math.sin(e) * Math.sin(L));
+        const gmst = (18.697374558 + 24.06570982441908 * d) % 24;
+        const H = ((gmst * 15 + lon) * r) - ra;
+        const la = lat * r;
+        return Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(H)) / r;
+    }
+
+    // Map colors by the sun's height: paper by day, warm at dusk, ink at night
+    const PALETTES = {
+        day: { low: '#ece5d3', high: '#cdbf9f', water: '#c4d3d8', contour: [96, 82, 60], trail: [43, 52, 64] },
+        dusk: { low: '#e6c9ae', high: '#b09586', water: '#a6b0c2', contour: [90, 62, 60], trail: [52, 44, 58] },
+        night: { low: '#1c2333', high: '#2e3548', water: '#121826', contour: [200, 210, 230], trail: [232, 238, 246] }
+    };
+
+    function paletteFor(alt) {
+        const P = k => ({ low: hex(PALETTES[k].low), high: hex(PALETTES[k].high), water: hex(PALETTES[k].water), contour: PALETTES[k].contour, trail: PALETTES[k].trail });
+        const day = P('day'), dusk = P('dusk'), night = P('night');
+        const tDay = smooth(clamp((alt + 1) / 9, 0, 1));
+        const tNight = smooth(clamp((-alt - 3) / 7, 0, 1));
+        const blend = (a, b, t) => ({ low: mix(a.low, b.low, t), high: mix(a.high, b.high, t), water: mix(a.water, b.water, t), contour: mix(a.contour, b.contour, t), trail: mix(a.trail, b.trail, t) });
+        const out = alt >= -3 ? blend(dusk, day, tDay) : blend(dusk, night, tNight);
+        out.dark = luma(out.low) < 0.45;
+        out.alt = alt;
+        return out;
+    }
+
+    // ---------- the data ----------
+
+    let place = null;   // { name, where, lat, lon, country, here }
+    let wind = null;    // the forecast for the grid and the middle
+    let elev = null;    // { z: EN*EN heights, water: share of water }
+    let viewT = null;   // the time shown, in unix seconds; null = now
+    let reading = null; // what the words say
+
+    const placeKey = p => `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`;
+
+    // Points of a grid n by n over the box, north row first, west to east
+    function gridPoints(p, n) {
+        const pts = [];
+        const kmLat = 111.32, kmLon = 111.32 * Math.cos(p.lat * Math.PI / 180);
+        for (let j = 0; j < n; j++) {
+            for (let i = 0; i < n; i++) {
+                const ex = -BOX_KM / 2 + BOX_KM * i / (n - 1);
+                const ny = BOX_KM / 2 - BOX_KM * j / (n - 1);
+                pts.push({ lat: clamp(p.lat + ny / kmLat, -89.9, 89.9), lon: ((p.lon + ex / kmLon + 540) % 360) - 180 });
+            }
+        }
+        return pts;
+    }
+
+    async function loadWind(p) {
+        const now = Date.now() / 1000;
+        const keep = (t) => t >= now - 13 * 3600 && t <= now + 37 * 3600;
+        const center = `${WEATHER_API}?latitude=${p.lat.toFixed(4)}&longitude=${p.lon.toFixed(4)}` +
+            '&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation,rain,showers,snowfall,cloud_cover,temperature_2m' +
+            '&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,rain,showers,snowfall,wind_speed_80m' +
+            '&wind_speed_unit=ms&past_days=1&forecast_days=3&timezone=auto&timeformat=unixtime';
+        const pts = gridPoints(p, WN);
+        const grid = `${WEATHER_API}?latitude=${pts.map(q => q.lat.toFixed(4)).join(',')}&longitude=${pts.map(q => q.lon.toFixed(4)).join(',')}` +
+            '&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=ms&past_days=1&forecast_days=3&timezone=auto&timeformat=unixtime';
+        const [c, g] = await Promise.allSettled([getJSON(center, 'The weather server'), getJSON(grid, 'The weather server')]);
+        if (c.status !== 'fulfilled') throw c.reason;
+        const raw = c.value;
+        const h = raw.hourly;
+        const idx = h.time.map((t, i) => keep(t) ? i : -1).filter(i => i >= 0);
+        const pick = arr => idx.map(i => arr && arr[i] != null ? arr[i] : null);
+        const out = {
+            at: Date.now(),
+            offset: raw.utc_offset_seconds || 0,
+            elevation: raw.elevation,
+            t: pick(h.time),
+            s: pick(h.wind_speed_10m),
+            d: pick(h.wind_direction_10m),
+            g: pick(h.wind_gusts_10m),
+            s80: pick(h.wind_speed_80m),
+            cloud: pick(h.cloud_cover),
+            rain: idx.map(i => (h.rain[i] || 0) + ((h.showers && h.showers[i]) || 0)),
+            snow: pick(h.snowfall),
+            cur: raw.current ? {
+                t: raw.current.time,
+                s: raw.current.wind_speed_10m, d: raw.current.wind_direction_10m, g: raw.current.wind_gusts_10m,
+                rain: (raw.current.rain || 0) + (raw.current.showers || 0), snow: raw.current.snowfall || 0,
+                cloud: raw.current.cloud_cover, temp: raw.current.temperature_2m
+            } : null,
+            grid: null
+        };
+        if (g.status === 'fulfilled' && Array.isArray(g.value) && g.value.length === WN * WN) {
+            out.grid = g.value.map(loc => {
+                const hh = loc.hourly;
+                const map = new Map(hh.time.map((t, i) => [t, i]));
+                const at = arr => out.t.map(t => { const i = map.get(t); return i == null || arr[i] == null ? null : Math.round(arr[i] * 10) / 10; });
+                return { s: at(hh.wind_speed_10m), d: at(hh.wind_direction_10m), g: at(hh.wind_gusts_10m) };
+            });
+        }
+        return out;
+    }
+
+    // Heights of the land, once per place: three calls of up to 100 points
+    async function loadElevation(p) {
+        const key = 'wind-elev-' + placeKey(p);
+        const cached = store.get(key);
+        if (cached && cached.n === EN) return cached;
+        const pts = gridPoints(p, EN);
+        const z = [];
+        for (let i = 0; i < pts.length; i += 100) {
+            const part = pts.slice(i, i + 100);
+            const raw = await getJSON(`${ELEVATION_API}?latitude=${part.map(q => q.lat.toFixed(4)).join(',')}&longitude=${part.map(q => q.lon.toFixed(4)).join(',')}`, 'The elevation server');
+            z.push(...raw.elevation.map(v => v == null || !isFinite(v) ? 0 : Math.round(v)));
+        }
+        const out = { n: EN, z, water: z.filter(v => v <= 0).length / z.length };
+        store.set(key, out);
+        return out;
+    }
+
+    // ---------- the field at the time shown ----------
+
+    let field = null; // { U, V, G (gust factor) at each grid node, s, d, g at the middle, rain, snow, cloud, t }
+
+    function hourAt(t) {
+        const ts = wind.t;
+        if (!ts.length) return { i: 0, f: 0 };
+        if (t <= ts[0]) return { i: 0, f: 0 };
+        for (let i = 0; i < ts.length - 1; i++) if (t < ts[i + 1]) return { i, f: (t - ts[i]) / (ts[i + 1] - ts[i]) };
+        return { i: ts.length - 1, f: 0 };
+    }
+
+    // u, v (m/s toward east and north) from speed and the direction it comes from
+    const toUV = (s, d) => { const r = d * Math.PI / 180; return [-s * Math.sin(r), -s * Math.cos(r)]; };
+    const fromUV = (u, v) => ({ s: Math.hypot(u, v), d: ((Math.atan2(-u, -v) * 180 / Math.PI) + 360) % 360 });
+
+    function interp(s, d, i, f) {
+        const s0 = s[i], s1 = s[Math.min(i + 1, s.length - 1)];
+        const d0 = d[i], d1 = d[Math.min(i + 1, d.length - 1)];
+        if (s0 == null || d0 == null) return null;
+        const a = toUV(s0, d0), b = (s1 == null || d1 == null) ? a : toUV(s1, d1);
+        return fromUV(lerp(a[0], b[0], f), lerp(a[1], b[1], f));
+    }
+
+    const lin = (arr, i, f) => {
+        const a = arr[i], b = arr[Math.min(i + 1, arr.length - 1)];
+        if (a == null) return b;
+        if (b == null) return a;
+        return lerp(a, b, f);
+    };
+
+    function computeField() {
+        if (!wind || !wind.t.length) { field = null; return; }
+        const now = Date.now() / 1000;
+        const live = viewT == null && wind.cur && Math.abs(now - wind.cur.t) < 2 * 3600;
+        const t = viewT == null ? now : viewT;
+        const { i, f } = hourAt(t);
+        let mid = interp(wind.s, wind.d, i, f) || { s: 0, d: 0 };
+        let gust = lin(wind.g, i, f) || mid.s;
+        let rain = lin(wind.rain, i, f) || 0, snow = lin(wind.snow, i, f) || 0, cloud = lin(wind.cloud, i, f) || 0;
+        if (live) {
+            mid = { s: wind.cur.s, d: wind.cur.d };
+            gust = wind.cur.g != null ? wind.cur.g : gust;
+            rain = wind.cur.rain; snow = wind.cur.snow;
+            if (wind.cur.cloud != null) cloud = wind.cur.cloud;
+        }
+        const U = [], V = [], G = [];
+        const midUV = toUV(mid.s, mid.d);
+        const gf = mid.s > 0.3 ? clamp(gust / mid.s, 1, 3) : 1;
+        // The grid shapes the field (valleys, ridges, coasts); the middle sets its strength, so the map agrees with the number
+        let gridMid = null;
+        if (wind.grid) {
+            const c = wind.grid[(WN * WN - 1) / 2];
+            gridMid = interp(c.s, c.d, i, f);
+        }
+        for (let n = 0; n < WN * WN; n++) {
+            let uv = midUV, gn = gf;
+            if (wind.grid && gridMid) {
+                const node = wind.grid[n];
+                const w = interp(node.s, node.d, i, f);
+                if (w) {
+                    let a = toUV(w.s, w.d);
+                    // Rotate and scale the grid so its middle matches the middle reading
+                    const k = gridMid.s > 0.3 ? mid.s / gridMid.s : 1;
+                    const rot = ((mid.d - gridMid.d + 540) % 360 - 180) * Math.PI / 180;
+                    const cr = Math.cos(-rot), sr = Math.sin(-rot);
+                    a = [(a[0] * cr - a[1] * sr) * clamp(k, 0.3, 3), (a[0] * sr + a[1] * cr) * clamp(k, 0.3, 3)];
+                    uv = a;
+                    const ng = lin(node.g, i, f);
+                    if (ng != null && w.s > 0.3) gn = clamp(ng / w.s, 1, 3);
+                }
+            }
+            U.push(uv[0]); V.push(uv[1]); G.push(gn);
+        }
+        field = { U, V, G, s: mid.s, d: mid.d, g: Math.max(gust, mid.s), rain, snow, cloud, t, live };
+    }
+
+    // ---------- the words ----------
+
+    function localDate(t) { return new Date((t + (wind ? wind.offset : 0)) * 1000); }
+    function clock(t) {
+        const d = localDate(t);
+        let h = d.getUTCHours();
+        const ap = h < 12 ? 'am' : 'pm';
+        h = h % 12 || 12;
+        return h === 12 && ap === 'pm' ? 'noon' : h === 12 ? 'midnight' : `${h} ${ap}`;
+    }
+    function dayWord(t) {
+        const now = localDate(Date.now() / 1000), d = localDate(t);
+        const days = Math.round((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) / 86400000);
+        if (days === 0) return '';
+        if (days === 1) return 'tomorrow';
+        if (days === -1) return 'yesterday';
+        return d.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+    }
+    function whenWords(t) {
+        const dw = dayWord(t), c = clock(t);
+        if (!dw) return `around ${c}`;
+        const h = localDate(t).getUTCHours();
+        if (dw === 'tomorrow' && h < 4) return `around ${c}`;
+        return `${dw} around ${c}`;
+    }
+
+    // What the wind does over the next day, in a sentence or two
+    function outlook() {
+        const now = Date.now() / 1000;
+        const s0 = field.s;
+        const ahead = [];
+        for (let k = 0; k < wind.t.length; k++) if (wind.t[k] > now + 1800 && wind.t[k] <= now + 24 * 3600 && wind.s[k] != null) ahead.push({ t: wind.t[k], s: wind.s[k], d: wind.d[k], g: wind.g[k] });
+        if (ahead.length < 3) return '';
+        const peak = ahead.reduce((a, b) => b.s > a.s ? b : a);
+        const out = [];
+        if (peak.s > s0 * 1.35 && peak.s - s0 > 2.2) {
+            out.push(`Picking up, strongest ${whenWords(peak.t)} at ${fmt(peak.s)}${peak.g > peak.s * 1.3 ? `, gusts ${num(peak.g)}` : ''}.`);
+        } else if (s0 > 3) {
+            const ease = ahead.find(a => a.s < s0 * 0.6 && s0 - a.s > 2.2);
+            if (ease) out.push(`Easing ${whenWords(ease.t).replace('around', 'by')}.`);
+            else out.push('About the same for the next few hours.');
+        } else if (peak.s < 3.4) {
+            out.push('Staying light through this time tomorrow.');
+        }
+        // A change of direction that matters
+        const later = ahead.filter(a => a.t > now + 3 * 3600 && a.t < now + 14 * 3600 && a.s > 2.5);
+        if (later.length && s0 > 1) {
+            let u = 0, v = 0;
+            for (const a of later) { const q = toUV(1, a.d); u += q[0]; v += q[1]; }
+            const dir = fromUV(u, v).d;
+            const diff = Math.abs(((dir - field.d + 540) % 360) - 180);
+            if (diff > 70) out.push(`Turning to come from the ${compass(dir)} ${whenWords(later[0].t).replace('around ', 'by ')}.`);
+        }
+        return out.join(' ');
+    }
+
+    function buildReading() {
+        computeField();
+        if (!field) return null;
+        const b = beaufort(field.s);
+        return { s: field.s, d: field.d, g: field.g, b, live: field.live, t: field.t };
+    }
+
+    function renderText() {
+        $('placeBtn').textContent = (place || DEFAULT_PLACE).name;
+        const r = reading;
+        if (!r) return;
+        const sp = $('speed');
+        sp.innerHTML = '';
+        const unitEl = document.createElement('small');
+        unitEl.textContent = UNITS[unit].label;
+        sp.append(document.createTextNode(String(num(r.s))), unitEl);
+        const calm = r.s < 0.5;
+        $('fromText').textContent = calm ? 'Calm' : `from the ${compass(r.d)}`;
+        $('arrow').style.display = calm ? 'none' : '';
+        // The arrow points where the air is going
+        $('arrow').style.transform = `rotate(${(r.d + 180) % 360}deg)`;
+        const [, name, does] = BEAUFORT[r.b];
+        let note = '';
+        if (viewT != null) {
+            const dw = dayWord(r.t);
+            note += `${dw ? dw[0].toUpperCase() + dw.slice(1) + ' at ' : 'At '}${clock(r.t)}: `;
+        }
+        note += calm ? does : `${name}. ${does}`;
+        if (!calm && r.g > r.s * 1.25 && r.g - r.s > 1.5) note += ` Gusts to ${num(r.g)}.`;
+        if (viewT == null) { const o = outlook(); if (o) note += ' ' + o; }
+        $('note').textContent = note;
+        renderAlert();
+    }
+
+    function renderAlert() {
+        const el = $('alert');
+        el.className = 'alert';
+        if (!field || viewT != null) return;
+        const now = Date.now() / 1000;
+        const s = field.s, g = field.g;
+        let level = 0;
+        if (s >= WARNING.s || g >= WARNING.g) level = 2;
+        else if (s >= ADVISORY.s || g >= ADVISORY.g) level = 1;
+        // Coming in the next 12 hours
+        let soon = null;
+        if (level < 2) {
+            for (let k = 0; k < wind.t.length; k++) {
+                if (wind.t[k] <= now || wind.t[k] > now + 12 * 3600 || wind.s[k] == null) continue;
+                const lv = (wind.s[k] >= WARNING.s || wind.g[k] >= WARNING.g) ? 2 : (wind.s[k] >= ADVISORY.s || wind.g[k] >= ADVISORY.g) ? 1 : 0;
+                if (lv > level && (!soon || lv > soon.lv)) soon = { lv, t: wind.t[k], g: wind.g[k], s: wind.s[k] };
+                if (soon && lv >= soon.lv && wind.g[k] > soon.g) soon.g = wind.g[k];
+            }
+        }
+        const fine = '<small>From the weather model, not an official warning. Check your local weather service.</small>';
+        if (level === 2) {
+            el.innerHTML = `<b>High wind</b>Gusts to ${fmt(g)}. Branches and trees can come down, and high-sided vehicles can blow over. Stay clear of trees and power lines.${fine}`;
+            el.classList.add('show');
+        } else if (level === 1) {
+            el.innerHTML = `<b>Windy</b>Gusts to ${fmt(g)}. Loose things blow around and driving can be hard. Tie down what could fly off.${fine}`;
+            el.classList.add('show', 'amber');
+        } else if (soon) {
+            el.innerHTML = `<b>${soon.lv === 2 ? 'High wind on the way' : 'Wind on the way'}</b>Starting ${whenWords(soon.t)}, with gusts up to ${fmt(soon.g)}.${fine}`;
+            el.classList.add('show', 'amber');
+        }
+    }
+
+    // ---------- the map ----------
+
+    let W = 0, H = 0, dpr = 1, kmPerPx = 0.1;
+    let scene = null;   // the land, drawn once per change
+    let trails = null, tctx = null; // the moving lines, fading
+    let pal = paletteFor(20);
+
+    // Screen point to km east and north of the place
+    const toKm = (x, y) => [(x - W / 2) * kmPerPx, -(y - H / 2) * kmPerPx];
+
+    // Smooth sampling of the height grid (Catmull-Rom)
+    function cubic(p0, p1, p2, p3, t) {
+        return p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+    }
+    function heightAt(ex, ny) {
+        const z = elev.z, n = EN;
+        const gx = clamp((ex + BOX_KM / 2) / BOX_KM * (n - 1), 0, n - 1);
+        const gy = clamp((BOX_KM / 2 - ny) / BOX_KM * (n - 1), 0, n - 1);
+        const ix = Math.floor(gx), iy = Math.floor(gy);
+        const fx = gx - ix, fy = gy - iy;
+        const at = (i, j) => z[clamp(j, 0, n - 1) * n + clamp(i, 0, n - 1)];
+        const rows = [];
+        for (let j = -1; j <= 2; j++) rows.push(cubic(at(ix - 1, iy + j), at(ix, iy + j), at(ix + 1, iy + j), at(ix + 2, iy + j), fx));
+        return cubic(rows[0], rows[1], rows[2], rows[3], fy);
+    }
+    function waterAt(ex, ny) {
+        const z = elev.z, n = EN;
+        const gx = clamp((ex + BOX_KM / 2) / BOX_KM * (n - 1), 0, n - 1);
+        const gy = clamp((BOX_KM / 2 - ny) / BOX_KM * (n - 1), 0, n - 1);
+        const ix = Math.min(n - 2, Math.floor(gx)), iy = Math.min(n - 2, Math.floor(gy));
+        const fx = gx - ix, fy = gy - iy;
+        const w = (i, j) => z[j * n + i] <= 0 ? 1 : 0;
+        return lerp(lerp(w(ix, iy), w(ix + 1, iy), fx), lerp(w(ix, iy + 1), w(ix + 1, iy + 1), fx), fy);
+    }
+
+    function drawScene() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        W = window.innerWidth;
+        H = window.innerHeight;
+        kmPerPx = VIEW_KM / Math.min(W, H);
+        if (Math.max(W, H) * kmPerPx > BOX_KM - 6) kmPerPx = (BOX_KM - 6) / Math.max(W, H);
+        canvas.width = Math.round(W * dpr);
+        canvas.height = Math.round(H * dpr);
+
+        const p = place || DEFAULT_PLACE;
+        const t = viewT == null ? Date.now() / 1000 : viewT;
+        pal = paletteFor(sunAlt(new Date(t * 1000), p.lat, p.lon));
+        document.body.classList.toggle('night', pal.dark);
+        document.querySelector('meta[name="theme-color"]').content = toHex(pal.low);
+        document.body.style.background = toHex(pal.low);
+        $('strip').style.background = `linear-gradient(to bottom, ${rgb(pal.low, 0)}, ${rgb(pal.low, 0.75)} 45%)`;
+
+        scene = document.createElement('canvas');
+        scene.width = canvas.width;
+        scene.height = canvas.height;
+        const g = scene.getContext('2d');
+        g.scale(dpr, dpr);
+        g.fillStyle = rgb(pal.low);
+        g.fillRect(0, 0, W, H);
+
+        if (elev) drawLand(g);
+
+        // The place itself: a small ring
+        g.strokeStyle = rgb(pal.trail, 0.75);
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.arc(W / 2, H / 2, 4.5, 0, Math.PI * 2);
+        g.stroke();
+        g.fillStyle = rgb(pal.trail, 0.85);
+        g.beginPath();
+        g.arc(W / 2, H / 2, 1.6, 0, Math.PI * 2);
+        g.fill();
+        g.font = '12px "Lumios Typewriter", Georgia, serif';
+        g.fillStyle = rgb(pal.trail, 0.7);
+        g.textAlign = 'left';
+        g.fillText(p.name, W / 2 + 9, H / 2 + 4);
+
+        drawScaleBar(g);
+
+        if (!trails || trails.width !== canvas.width || trails.height !== canvas.height) {
+            trails = document.createElement('canvas');
+            trails.width = canvas.width;
+            trails.height = canvas.height;
+            tctx = trails.getContext('2d');
+        } else {
+            tctx.setTransform(1, 0, 0, 1, 0, 0);
+            tctx.clearRect(0, 0, trails.width, trails.height);
+        }
+    }
+
+    function drawLand(g) {
+        // Heights on a coarse raster, then tint, shade and contour
+        const step = 4;
+        const cols = Math.ceil(W / step) + 2, rows = Math.ceil(H / step) + 2;
+        const Z = new Float32Array(cols * rows), Wt = new Float32Array(cols * rows);
+        let zmin = Infinity, zmax = -Infinity;
+        for (let j = 0; j < rows; j++) {
+            for (let i = 0; i < cols; i++) {
+                const [ex, ny] = toKm((i - 0.5) * step, (j - 0.5) * step);
+                const z = heightAt(ex, ny);
+                const w = waterAt(ex, ny);
+                Z[j * cols + i] = z;
+                Wt[j * cols + i] = w;
+                if (w < 0.5) { zmin = Math.min(zmin, z); zmax = Math.max(zmax, z); }
+            }
+        }
+        if (!isFinite(zmin)) { zmin = 0; zmax = 1; }
+        const range = Math.max(150, zmax - zmin);
+
+        // Tint and hillshade into a small image, scaled up smoothly
+        const img = document.createElement('canvas');
+        img.width = cols; img.height = rows;
+        const ig = img.getContext('2d');
+        const data = ig.createImageData(cols, rows);
+        const mPerPx = kmPerPx * step * 1000;
+        const ex3 = 2.5; // a little exaggeration so gentle hills still show
+        const lx = -0.6, ly = -0.6, lz = 0.53; // light from the northwest
+        const shadeK = pal.dark ? 0.55 : 1;
+        for (let j = 0; j < rows; j++) {
+            for (let i = 0; i < cols; i++) {
+                const k = j * cols + i;
+                const zl = Z[j * cols + Math.max(0, i - 1)], zr = Z[j * cols + Math.min(cols - 1, i + 1)];
+                const zu = Z[Math.max(0, j - 1) * cols + i], zd = Z[Math.min(rows - 1, j + 1) * cols + i];
+                const dx = (zr - zl) / (2 * mPerPx) * ex3, dy = (zd - zu) / (2 * mPerPx) * ex3;
+                const len = Math.hypot(dx, dy, 1);
+                const lit = (-dx * lx + -dy * ly + lz) / len; // about 0.53 when flat
+                const shade = 1 + (lit - 0.53) * 0.7 * shadeK;
+                const tz = clamp((Z[k] - zmin) / range, 0, 1);
+                let c = mix(pal.low, pal.high, Math.pow(tz, 0.8));
+                c = c.map(v => v * shade);
+                c = mix(c, pal.water, smooth(clamp((Wt[k] - 0.35) / 0.3, 0, 1)));
+                data.data[k * 4] = c[0]; data.data[k * 4 + 1] = c[1]; data.data[k * 4 + 2] = c[2]; data.data[k * 4 + 3] = 255;
+            }
+        }
+        ig.putImageData(data, 0, 0);
+        g.save();
+        g.imageSmoothingEnabled = true;
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, 0.5, 0.5, cols - 1, rows - 1, -step / 2, -step / 2, (cols - 1) * step, (rows - 1) * step);
+        g.restore();
+
+        // Contour lines, about a dozen across the land shown, every fifth a little stronger
+        const nice = [10, 20, 25, 50, 100, 200, 250, 500];
+        let interval = nice.find(v => range / v <= 14) || 500;
+        const first = Math.ceil(zmin / interval) * interval;
+        for (let level = first; level <= zmax; level += interval) {
+            const major = Math.round(level / interval) % 5 === 0;
+            g.strokeStyle = rgb(pal.contour, pal.dark ? (major ? 0.16 : 0.08) : (major ? 0.28 : 0.15));
+            g.lineWidth = major ? 1 : 0.7;
+            g.beginPath();
+            for (let j = 0; j < rows - 1; j++) {
+                for (let i = 0; i < cols - 1; i++) {
+                    const a = Z[j * cols + i], b = Z[j * cols + i + 1], c = Z[(j + 1) * cols + i + 1], d = Z[(j + 1) * cols + i];
+                    if (Wt[j * cols + i] > 0.5) continue;
+                    const code = (a > level ? 8 : 0) | (b > level ? 4 : 0) | (c > level ? 2 : 0) | (d > level ? 1 : 0);
+                    if (code === 0 || code === 15) continue;
+                    const x0 = (i - 0.5) * step, y0 = (j - 0.5) * step;
+                    const e = (p, q) => (level - p) / (q - p);
+                    const top = [x0 + e(a, b) * step, y0], right = [x0 + step, y0 + e(b, c) * step];
+                    const bottom = [x0 + e(d, c) * step, y0 + step], left = [x0, y0 + e(a, d) * step];
+                    const seg = (p, q) => { g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); };
+                    switch (code) {
+                        case 1: case 14: seg(left, bottom); break;
+                        case 2: case 13: seg(bottom, right); break;
+                        case 3: case 12: seg(left, right); break;
+                        case 4: case 11: seg(top, right); break;
+                        case 6: case 9: seg(top, bottom); break;
+                        case 7: case 8: seg(left, top); break;
+                        case 5: seg(left, top); seg(bottom, right); break;
+                        case 10: seg(top, right); seg(left, bottom); break;
+                    }
+                }
+            }
+            g.stroke();
+        }
+
+        // A faint shoreline
+        g.strokeStyle = rgb(pal.contour, pal.dark ? 0.2 : 0.3);
+        g.lineWidth = 1;
+        g.beginPath();
+        for (let j = 0; j < rows - 1; j++) {
+            for (let i = 0; i < cols - 1; i++) {
+                const a = Wt[j * cols + i], b = Wt[j * cols + i + 1], c = Wt[(j + 1) * cols + i + 1], d = Wt[(j + 1) * cols + i];
+                const code = (a > 0.5 ? 8 : 0) | (b > 0.5 ? 4 : 0) | (c > 0.5 ? 2 : 0) | (d > 0.5 ? 1 : 0);
+                if (code === 0 || code === 15) continue;
+                const x0 = (i - 0.5) * step, y0 = (j - 0.5) * step;
+                const e = (p, q) => (0.5 - p) / (q - p);
+                const top = [x0 + e(a, b) * step, y0], right = [x0 + step, y0 + e(b, c) * step];
+                const bottom = [x0 + e(d, c) * step, y0 + step], left = [x0, y0 + e(a, d) * step];
+                const seg = (p, q) => { g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); };
+                switch (code) {
+                    case 1: case 14: seg(left, bottom); break;
+                    case 2: case 13: seg(bottom, right); break;
+                    case 3: case 12: seg(left, right); break;
+                    case 4: case 11: seg(top, right); break;
+                    case 6: case 9: seg(top, bottom); break;
+                    case 7: case 8: seg(left, top); break;
+                    case 5: seg(left, top); seg(bottom, right); break;
+                    case 10: seg(top, right); seg(left, bottom); break;
+                }
+            }
+        }
+        g.stroke();
+    }
+
+    // A scale bar and a north mark, bottom left, above the day strip
+    function drawScaleBar(g) {
+        const miles = imperial || unit === 'mph';
+        const per = miles ? 1.609 : 1;
+        const len = [2, 5, 10, 20].map(v => v * per / kmPerPx).find(px => px > 60) || 20 * per / kmPerPx;
+        const label = `${Math.round(len * kmPerPx / per)} ${miles ? 'mi' : 'km'}`;
+        const x = 24, y = H - 84 - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sab')) || 0);
+        g.strokeStyle = rgb(pal.trail, 0.55);
+        g.fillStyle = rgb(pal.trail, 0.6);
+        g.lineWidth = 1;
+        g.beginPath();
+        g.moveTo(x, y - 4); g.lineTo(x, y); g.lineTo(x + len, y); g.lineTo(x + len, y - 4);
+        g.stroke();
+        g.font = '11px "Lumios Typewriter", Georgia, serif';
+        g.textAlign = 'left';
+        g.fillText(label, x + len + 7, y + 3);
+        // North
+        const nx = W - 28, ny = y - 2;
+        g.beginPath();
+        g.moveTo(nx, ny - 14); g.lineTo(nx + 4.5, ny - 2); g.lineTo(nx, ny - 5); g.lineTo(nx - 4.5, ny - 2);
+        g.closePath();
+        g.fill();
+        g.textAlign = 'center';
+        g.fillText('N', nx, ny + 11);
+    }
+
+    // ---------- the moving air ----------
+
+    // How fast the lines move on screen for a wind of s m/s: faster wind, faster lines, but not in proportion
+    const scaleK = () => clamp(Math.min(W, H) / 390, 0.8, 1.6);
+    const pxps = s => 15 * Math.pow(Math.max(0, s), 0.8) * scaleK();
+
+    // Wind at a screen point, in screen px per second, with the gust factor there
+    function velAt(x, y) {
+        if (!field) return [0, 0, 1, 0];
+        const [ex, ny] = toKm(x, y);
+        const gx = clamp((ex + BOX_KM / 2) / BOX_KM * (WN - 1), 0, WN - 1.0001);
+        const gy = clamp((BOX_KM / 2 - ny) / BOX_KM * (WN - 1), 0, WN - 1.0001);
+        const ix = Math.floor(gx), iy = Math.floor(gy), fx = gx - ix, fy = gy - iy;
+        const n00 = iy * WN + ix, n10 = n00 + 1, n01 = n00 + WN, n11 = n01 + 1;
+        const bl = A => lerp(lerp(A[n00], A[n10], fx), lerp(A[n01], A[n11], fx), fy);
+        const u = bl(field.U), v = bl(field.V), gf = bl(field.G);
+        const s = Math.hypot(u, v);
+        const k = s > 0.01 ? pxps(s) / s : 0;
+        return [u * k, -v * k, gf, s];
+    }
+
+    const motes = [];
+    const pulses = [];   // gusts sweeping across
+    const shadows = [];  // cloud shadows
+    const drops = [];    // rain or snow
+    let pulseTimer = 0;
+
+    function seedAir() {
+        motes.length = 0;
+        drops.length = 0;
+        shadows.length = 0;
+        pulses.length = 0;
+        if (!W) return;
+        const n = Math.round(clamp(W * H / (reduceMotion ? 1400 : 760), 160, 1300));
+        for (let i = 0; i < n; i++) motes.push(newMote(true));
+        seedWeather();
+    }
+
+    function newMote(anywhere) {
+        return {
+            x: Math.random() * W,
+            y: Math.random() * H,
+            age: anywhere ? Math.random() * 6 : 0,
+            life: 4 + Math.random() * 7,
+            wander: Math.random() * Math.PI * 2,
+            tone: Math.floor(Math.random() * 3),
+            px: null, py: null
+        };
+    }
+
+    function seedWeather() {
+        drops.length = 0;
+        shadows.length = 0;
+        if (!field) return;
+        const c = field.cloud || 0;
+        const nShadows = Math.round(clamp(c / 100 * 6 * W * H / (390 * 844), 0, 9));
+        for (let i = 0; i < nShadows; i++) shadows.push(newShadow(true));
+        const snowy = field.snow > 0.02, rainy = field.rain > 0.05;
+        if (snowy || rainy) {
+            const amount = snowy ? field.snow * 10 : field.rain; // mm of water an hour, roughly
+            const n = Math.round(clamp(30 + amount * 60, 30, 400) * W * H / (390 * 844));
+            for (let i = 0; i < n; i++) drops.push({ x: Math.random() * W, y: Math.random() * H, r: 0.8 + Math.random() * 1.6, ph: Math.random() * 6, snow: snowy });
+        }
+    }
+
+    function newShadow(anywhere) {
+        const r = (80 + Math.random() * 160) * scaleK();
+        return { x: anywhere ? Math.random() * W : null, y: anywhere ? Math.random() * H : null, r, a: 0.55 + Math.random() * 0.45, seed: Math.random() * 1000 };
+    }
+
+    let shadowSprite = null;
+    function makeShadowSprite() {
+        const c = document.createElement('canvas');
+        c.width = c.height = 256;
+        const g = c.getContext('2d');
+        const rand = (() => { let a = 7; return () => (a = (a * 16807) % 2147483647) / 2147483647; })();
+        for (let i = 0; i < 9; i++) {
+            const x = 128 + (rand() - 0.5) * 110, y = 128 + (rand() - 0.5) * 70, r = 40 + rand() * 45;
+            const gr = g.createRadialGradient(x, y, 0, x, y, r);
+            gr.addColorStop(0, 'rgba(40,30,20,0.26)');
+            gr.addColorStop(1, 'rgba(0,0,0,0)');
+            g.fillStyle = gr;
+            g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+        }
+        shadowSprite = c;
+    }
+
+    function startPulse(meanV) {
+        const sp = Math.hypot(meanV[0], meanV[1]);
+        if (sp < 1) return;
+        const ux = meanV[0] / sp, uy = meanV[1] / sp;
+        // From the upwind edge
+        const reach = Math.abs(ux) * W / 2 + Math.abs(uy) * H / 2 + 160;
+        pulses.push({ s: -reach, end: reach, ux, uy, v: sp * 1.5, w: (90 + Math.random() * 90) * scaleK(), k: 0.5 + Math.random() * 0.5 });
+    }
+
+    let last = 0, running = false;
+    function frame(t) {
+        const dtMs = Math.min(60, t - (last || t));
+        last = t;
+        const dt = dtMs / 1000;
+        if (!scene) { running = false; return; }
+
+        const mean = velAt(W / 2, H / 2);
+        const meanS = field ? field.s : 0;
+        const gf = field ? clamp(field.g / Math.max(field.s, 0.3), 1, 3) : 1;
+
+        // Gusts: more often and stronger the gustier it is
+        if (field && meanS > 1.5 && gf > 1.15 && !reduceMotion) {
+            pulseTimer -= dt;
+            if (pulseTimer <= 0) {
+                startPulse(mean);
+                pulseTimer = (2 + Math.random() * 5) / Math.min(3, (gf - 1) * 3 + 0.3);
+            }
+        }
+        for (const p of pulses) p.s += p.v * dt;
+        for (let i = pulses.length - 1; i >= 0; i--) if (pulses[i].s > pulses[i].end) pulses.splice(i, 1);
+
+        // Fade the old trail: long trails in strong wind, short ones in a light breeze
+        const keep = clamp(0.955 + meanS * 0.0015, 0.955, 0.978);
+        const fade = 1 - Math.pow(keep, dtMs / 16.7);
+        tctx.setTransform(1, 0, 0, 1, 0, 0);
+        tctx.globalCompositeOperation = 'destination-out';
+        tctx.fillStyle = `rgba(0,0,0,${fade})`;
+        tctx.fillRect(0, 0, trails.width, trails.height);
+        tctx.globalCompositeOperation = 'source-over';
+        tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        tctx.lineCap = 'butt';
+
+        const calm = clamp(1 - meanS / 1.5, 0, 1);
+        const baseA = (pal.dark ? 0.42 : 0.34) * (0.4 + 0.6 * clamp(meanS / 3, 0, 1));
+        const plain = [new Path2D(), new Path2D(), new Path2D()], gusty = new Path2D();
+        for (const m of motes) {
+            m.age += dt;
+            if (m.age > m.life || m.x < -10 || m.x > W + 10 || m.y < -10 || m.y > H + 10) {
+                Object.assign(m, newMote(false));
+                continue;
+            }
+            const v = velAt(m.x, m.y);
+            // Eddies: the air never moves in straight rulings, so each line bends a little, slowly changing
+            const tw = t * 0.00022;
+            const eddy = 0.32 * Math.sin(m.x * 0.0065 + tw + Math.sin(m.y * 0.004 - tw * 0.7) * 1.7) * Math.cos(m.y * 0.0085 - tw * 1.3);
+            const ce = Math.cos(eddy), se = Math.sin(eddy), surge = 1 + 0.18 * Math.sin(m.x * 0.004 - m.y * 0.005 + tw * 2.1);
+            const vx = (v[0] * ce - v[1] * se) * surge, vy = (v[0] * se + v[1] * ce) * surge;
+            v[0] = vx; v[1] = vy;
+            let mult = 1, boost = 0;
+            for (const p of pulses) {
+                const d = (m.x - W / 2) * p.ux + (m.y - H / 2) * p.uy - p.s;
+                const e = Math.exp(-(d * d) / (p.w * p.w));
+                boost = Math.max(boost, e * p.k);
+                mult += (v[2] - 1) * p.k * e;
+            }
+            // In still air the motes wander a little on their own
+            m.wander += (Math.random() - 0.5) * 1.2 * dt;
+            const wanderV = 5 * scaleK() * (0.3 + calm);
+            const nx = m.x + (v[0] * mult + Math.cos(m.wander) * wanderV) * dt;
+            const ny = m.y + (v[1] * mult + Math.sin(m.wander) * wanderV) * dt;
+            // Ease in and out over a mote's short life, so lines don't pop
+            if (m.age > 0.15 && m.age < m.life - 0.15) {
+                const path = boost > 0.25 ? gusty : plain[m.tone];
+                path.moveTo(m.x, m.y);
+                path.lineTo(nx, ny);
+            }
+            m.x = nx; m.y = ny;
+        }
+        tctx.lineWidth = 1;
+        // Three shades, so the air reads as depth and not as rain
+        plain.forEach((path, k) => { tctx.strokeStyle = rgb(pal.trail, baseA * [0.45, 0.75, 1.1][k]); tctx.stroke(path); });
+        tctx.lineWidth = 1.5;
+        tctx.strokeStyle = rgb(pal.trail, Math.min(0.85, baseA * 1.7 + 0.1));
+        tctx.stroke(gusty);
+
+        // Compose: land, cloud shadows, the air, rain or snow, a bird
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(scene, 0, 0);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (shadows.length && pal.alt > -2) {
+            if (!shadowSprite) makeShadowSprite();
+            // Clouds ride the faster wind higher up
+            const cv = [mean[0] * 1.6 + 4, mean[1] * 1.6];
+            const dayA = clamp((pal.alt + 2) / 10, 0, 1) * (pal.dark ? 0.5 : 1);
+            for (const s of shadows) {
+                s.x += cv[0] * dt; s.y += cv[1] * dt;
+                const m = s.r * 1.2;
+                if (s.x > W + m) s.x -= W + 2 * m; else if (s.x < -m) s.x += W + 2 * m;
+                if (s.y > H + m) s.y -= H + 2 * m; else if (s.y < -m) s.y += H + 2 * m;
+                ctx.globalAlpha = 0.24 * s.a * dayA;
+                ctx.drawImage(shadowSprite, s.x - s.r, s.y - s.r * 0.75, s.r * 2, s.r * 1.5);
+            }
+            ctx.globalAlpha = 1;
+        }
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(trails, 0, 0);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        if (drops.length) {
+            const snowC = pal.dark ? 'rgba(240,244,250,0.85)' : 'rgba(255,255,255,0.95)';
+            const rainC = pal.dark ? 'rgba(170,190,220,0.5)' : 'rgba(70,95,130,0.42)';
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = rainC;
+            ctx.fillStyle = snowC;
+            ctx.beginPath();
+            for (const d of drops) {
+                const v = velAt(d.x, d.y);
+                const k = d.snow ? 0.8 : 1.3;
+                d.ph += dt * 2;
+                d.x += (v[0] * k + (d.snow ? Math.sin(d.ph) * 8 : 0)) * dt;
+                d.y += (v[1] * k + (d.snow ? Math.cos(d.ph * 0.7) * 8 : 0)) * dt;
+                if (d.x < -5) d.x += W + 10; else if (d.x > W + 5) d.x -= W + 10;
+                if (d.y < -5) d.y += H + 10; else if (d.y > H + 5) d.y -= H + 10;
+                if (d.snow) {
+                    ctx.moveTo(d.x + d.r, d.y);
+                    ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+                } else {
+                    // Rain from above is a short splash line along the wind
+                    const L = 3 + Math.hypot(v[0], v[1]) * 0.05;
+                    const sp = Math.hypot(v[0], v[1]) || 1;
+                    ctx.moveTo(d.x, d.y);
+                    ctx.lineTo(d.x + v[0] / sp * L, d.y + v[1] / sp * L);
+                }
+            }
+            if (drops[0].snow) { ctx.shadowColor = 'rgba(40,50,70,0.35)'; ctx.shadowBlur = 2; ctx.fill(); ctx.shadowBlur = 0; }
+            else ctx.stroke();
+        }
+
+        if (visitor) drawVisitor(t);
+
+        if (document.visibilityState === 'visible' && !reduceMotion) requestAnimationFrame(frame);
+        else if (reduceMotion && document.visibilityState === 'visible') setTimeout(() => requestAnimationFrame(frame), 120);
+        else running = false;
+    }
+
+    function kick() {
+        last = 0;
+        if (running) return;
+        running = true;
+        requestAnimationFrame(frame);
+    }
+
+    function paint() {
+        drawScene();
+        seedAir();
+        drawStrip();
+        kick();
+    }
+
+    // ---------- the day strip ----------
+
+    const stripCanvas = $('stripCanvas');
+    const sctx = stripCanvas.getContext('2d');
+    const SPAN_BACK = 12 * 3600, SPAN_AHEAD = 36 * 3600;
+    let stripRange = null;
+
+    function drawStrip() {
+        const w = stripCanvas.clientWidth || W, h = 66;
+        stripCanvas.width = Math.round(w * dpr);
+        stripCanvas.height = Math.round(h * dpr);
+        const g = sctx;
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, w, h);
+        if (!wind || !wind.t.length) return;
+        const now = Date.now() / 1000;
+        const t0 = Math.max(wind.t[0], now - SPAN_BACK), t1 = Math.min(wind.t[wind.t.length - 1], now + SPAN_AHEAD);
+        if (t1 <= t0) return;
+        stripRange = { t0, t1, w };
+        const padL = 24, padR = 24;
+        const X = t => padL + (w - padL - padR) * (t - t0) / (t1 - t0);
+        const top = Math.max(8, ...wind.g.filter(v => v != null), ...wind.s.filter(v => v != null)) * 1.05;
+        const base = h - 20, hh = 32;
+        const Y = s => base - hh * clamp(s / top, 0, 1);
+        const ink = pal.trail;
+
+        // Night as a faint band
+        const p = place || DEFAULT_PLACE;
+        g.fillStyle = rgb(ink, pal.dark ? 0.08 : 0.06);
+        let runStart = null;
+        for (let t = t0; t <= t1 + 900; t += 900) {
+            const dark = t <= t1 && sunAlt(new Date(t * 1000), p.lat, p.lon) < -3;
+            if (dark && runStart == null) runStart = t;
+            if (!dark && runStart != null) { g.fillRect(X(runStart), base - hh - 4, X(Math.min(t, t1)) - X(runStart), hh + 4); runStart = null; }
+        }
+        // Gusts as a band, wind as a line
+        const pts = wind.t.map((t, k) => ({ t, s: wind.s[k], g: wind.g[k] })).filter(q => q.t >= t0 - 3600 && q.t <= t1 + 3600 && q.s != null);
+        g.save();
+        g.beginPath();
+        g.rect(padL, 0, w - padL - padR, h);
+        g.clip();
+        g.beginPath();
+        pts.forEach((q, k) => k ? g.lineTo(X(q.t), Y(q.g == null ? q.s : q.g)) : g.moveTo(X(q.t), Y(q.g == null ? q.s : q.g)));
+        for (let k = pts.length - 1; k >= 0; k--) g.lineTo(X(pts[k].t), Y(pts[k].s));
+        g.closePath();
+        g.fillStyle = rgb(ink, 0.12);
+        g.fill();
+        g.beginPath();
+        pts.forEach((q, k) => k ? g.lineTo(X(q.t), Y(q.s)) : g.moveTo(X(q.t), Y(q.s)));
+        g.strokeStyle = rgb(ink, 0.6);
+        g.lineWidth = 1.4;
+        g.stroke();
+        g.restore();
+        // Midnights
+        g.font = '10.5px "Lumios Typewriter", Georgia, serif';
+        g.textAlign = 'left';
+        const off = wind.offset;
+        for (let day = Math.ceil((t0 + off) / 86400) * 86400 - off; day < t1; day += 86400) {
+            g.strokeStyle = rgb(ink, 0.3);
+            g.beginPath(); g.moveTo(X(day) + 0.5, base - hh - 4); g.lineTo(X(day) + 0.5, base + 3); g.stroke();
+            g.fillStyle = rgb(ink, 0.55);
+            if (X(day) + 28 < w - 4) g.fillText(new Date((day + off) * 1000).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }), X(day) + 4, base + 13);
+        }
+        // Now, and the time shown
+        g.strokeStyle = rgb(ink, 0.45);
+        g.setLineDash([2, 3]);
+        g.beginPath(); g.moveTo(X(now) + 0.5, base - hh - 4); g.lineTo(X(now) + 0.5, base + 3); g.stroke();
+        g.setLineDash([]);
+        const tv = viewT == null ? now : viewT;
+        const sv = reading ? reading.s : 0;
+        g.fillStyle = rgb(ink, 0.9);
+        g.beginPath(); g.arc(X(tv), Y(sv), 4, 0, Math.PI * 2); g.fill();
+        g.textAlign = 'center';
+        g.font = '11px "Lumios Typewriter", Georgia, serif';
+        const label = viewT == null ? 'now' : `${dayWord(tv) ? localDate(tv).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }) + ' ' : ''}${clock(tv)}`;
+        g.fillStyle = rgb(ink, 0.75);
+        g.fillText(label, clamp(X(tv), 30, w - 30), base - hh - 8 < 8 ? 10 : base - hh - 8);
+    }
+
+    let returnTimer = null;
+    function setViewFromStrip(clientX) {
+        if (!stripRange) return;
+        const rect = stripCanvas.getBoundingClientRect();
+        const padL = 24, padR = 24;
+        const f = clamp((clientX - rect.left - padL) / (rect.width - padL - padR), 0, 1);
+        let t = stripRange.t0 + f * (stripRange.t1 - stripRange.t0);
+        const now = Date.now() / 1000;
+        // Snap to now when close
+        if (Math.abs(t - now) < (stripRange.t1 - stripRange.t0) * 0.012) t = null;
+        else t = Math.round(t / 900) * 900;
+        if (t === viewT) return;
+        const oldDark = pal.dark, oldAlt = Math.round(pal.alt);
+        viewT = t;
+        reading = buildReading();
+        renderText();
+        // Redraw the land only when the light changes
+        const p = place || DEFAULT_PLACE;
+        const alt = sunAlt(new Date((viewT == null ? now : viewT) * 1000), p.lat, p.lon);
+        if (Math.abs(Math.round(alt) - oldAlt) >= 2 || paletteFor(alt).dark !== oldDark) { drawScene(); }
+        seedWeather();
+        drawStrip();
+    }
+
+    // ---------- visitors: now and then a bird riding the wind ----------
+
+    function regionOf(p) {
+        const { lat, lon } = p;
+        if (lat > 18.5 && lat < 22.5 && lon > -161 && lon < -154) return 'hawaii';
+        if (lon < -30) {
+            if (lat >= 55) return 'boreal';
+            if (lat >= 25) return lon < -100 ? 'westna' : 'eastna';
+            if (lat >= 8) return 'mexico';
+            return 'southam';
+        }
+        if (lon < 60) {
+            if (lat >= 36 && lon < 45) return lat > 62 ? 'northeur' : 'europe';
+            if (lat >= 55) return 'northeur';
+            return 'africa';
+        }
+        if (lat >= 55) return 'northasia';
+        if (lat < -10 && lon > 110 && lon < 160) return 'australia';
+        if (lat < -30 && lon >= 160) return 'nz';
+        if (lon < 92 && lat >= 5) return 'southasia';
+        if (lat >= 22) return 'eastasia';
+        return 'seasia';
+    }
+
+    const SPRING_FALL = [3, 4, 10, 11];
+    const SUMMER_N = [5, 6, 7, 8, 9];
+    const WINTER_N = [11, 12, 1, 2, 3];
+    // Seen from above. kind: soar (circles on rising air and drifts with the wind), vee (migrating, in a V, crabbing into the wind),
+    // fly (crosses steadily), flock (small birds together), swift (fast, swerving). w: how often, relative. months: northern months.
+    // look: len (body), span (wingspan as a share of length), chord (wing width), colors of the back, wings, head, tail; tips: dark wingtips
+    const VISITORS = [
+        { name: 'Red-tailed hawk', kind: 'soar', where: ['westna', 'eastna', 'mexico'], w: 2, look: { len: 26, span: 2.3, chord: 0.36, color: '#6b4a32', wing: '#6a4b34', head: '#5a3e2a', tail: '#b2553a' } },
+        { name: 'Turkey vulture', kind: 'soar', where: ['westna', 'eastna', 'mexico', 'southam'], w: 2, months: [3, 4, 5, 6, 7, 8, 9, 10], look: { len: 28, span: 2.6, chord: 0.34, color: '#2a2422', wing: '#38302c', head: '#b0473f', tail: '#2a2422', fingers: true } },
+        { name: 'Bald eagle', kind: 'soar', where: ['westna', 'boreal', 'eastna'], w: 0.7, look: { len: 34, span: 2.3, chord: 0.38, color: '#3a2a20', wing: '#33251c', head: '#f4f2ec', tail: '#f4f2ec', fingers: true } },
+        { name: 'Osprey', kind: 'soar', where: ['westna', 'eastna', 'europe', 'australia'], w: 0.8, months: [4, 5, 6, 7, 8, 9], water: true, look: { len: 24, span: 2.6, chord: 0.26, color: '#3e3228', wing: '#3e3228', head: '#f2efe6', tail: '#5a4a3a' } },
+        { name: 'Black vultures', kind: 'soar', where: ['mexico', 'southam', 'eastna'], w: 1.4, look: { len: 26, span: 2.3, chord: 0.38, color: '#1c1c1e', wing: '#1c1c1e', head: '#3a3a3a', tail: '#1c1c1e', tips: '#c9c7c2' } },
+        { name: 'Common buzzard', kind: 'soar', where: ['europe', 'northeur'], w: 2, look: { len: 24, span: 2.3, chord: 0.38, color: '#6a4d36', wing: '#5c432f', head: '#7a5c42', tail: '#8a6a50' } },
+        { name: 'Red kite', kind: 'soar', where: ['europe'], w: 1.4, look: { len: 28, span: 2.6, chord: 0.28, color: '#a14a28', wing: '#8a3e22', head: '#c9c3b8', tail: '#c7562a', forked: true } },
+        { name: 'Black kite', kind: 'soar', where: ['africa', 'southasia', 'eastasia', 'europe', 'australia'], w: 1.8, look: { len: 26, span: 2.5, chord: 0.28, color: '#4a382c', wing: '#3e2f25', head: '#7a6550', tail: '#4a382c', forked: true } },
+        { name: 'Brahminy kite', kind: 'soar', where: ['seasia', 'southasia', 'australia'], w: 1.4, look: { len: 24, span: 2.4, chord: 0.3, color: '#9a4a28', wing: '#8a3e22', head: '#f2efe6', tail: '#9a4a28' } },
+        { name: 'Southern caracara', kind: 'soar', where: ['southam'], w: 1, look: { len: 26, span: 2.2, chord: 0.32, color: '#2a2622', wing: '#2a2622', head: '#f0ead8', tail: '#f0ead8' } },
+        { name: 'Wedge-tailed eagle', kind: 'soar', where: ['australia'], w: 0.9, look: { len: 34, span: 2.4, chord: 0.36, color: '#2e241d', wing: '#2a211b', head: '#5a4534', tail: '#2e241d', wedge: true, fingers: true } },
+        { name: 'Swamp harrier', kind: 'soar', where: ['nz', 'australia'], w: 1.2, look: { len: 26, span: 2.5, chord: 0.28, color: '#6b5440', wing: '#5f4a38', head: '#7a6048', tail: '#7a6048' } },
+        { name: 'White storks', kind: 'soar', where: ['africa', 'europe'], w: 0.9, months: [2, 3, 4, 8, 9], look: { len: 30, span: 2.5, chord: 0.3, color: '#f4f2ec', wing: '#f0eee8', head: '#f4f2ec', tail: '#f4f2ec', tips: '#1d1d1f' } },
+
+        { name: 'Canada geese', kind: 'vee', where: ['westna', 'eastna', 'boreal'], w: 2.4, months: SPRING_FALL, night: true, look: { len: 24, span: 2.0, chord: 0.26, color: '#6f665c', wing: '#5a534b', head: '#18191b', tail: '#18191b' } },
+        { name: 'Sandhill cranes', kind: 'vee', where: ['westna', 'boreal'], w: 1.4, months: [3, 4, 9, 10, 11], look: { len: 30, span: 2.1, chord: 0.24, color: '#8c8a88', wing: '#7a7672', head: '#b8413a', tail: '#6f6b67' } },
+        { name: 'Snow geese', kind: 'vee', where: ['westna', 'eastna'], w: 0.9, months: [2, 3, 11, 12], night: true, look: { len: 22, span: 2.0, chord: 0.26, color: '#f4f4f0', wing: '#f0efea', head: '#f4f4f0', tail: '#f4f4f0', tips: '#1d1d1f' } },
+        { name: 'Tundra swans', kind: 'vee', where: ['westna', 'eastna', 'boreal'], w: 0.6, months: [2, 3, 11, 12], night: true, look: { len: 32, span: 1.9, chord: 0.24, color: '#f6f6f2', wing: '#f1f0ea', head: '#f6f6f2', tail: '#f6f6f2' } },
+        { name: 'Whooper swans', kind: 'vee', where: ['northeur', 'northasia'], w: 1.2, months: [3, 4, 10, 11], look: { len: 32, span: 1.9, chord: 0.24, color: '#f6f6f2', wing: '#f1f0ea', head: '#f6f6f2', tail: '#f6f6f2' } },
+        { name: 'Common cranes', kind: 'vee', where: ['europe', 'northeur', 'africa'], w: 1.4, months: [3, 4, 10, 11], look: { len: 30, span: 2.1, chord: 0.24, color: '#8f9294', wing: '#7f8183', head: '#2a2a2c', tail: '#7f8183', tips: '#2a2a2c' } },
+        { name: 'Greylag geese', kind: 'vee', where: ['europe', 'northeur'], w: 1.4, months: [2, 3, 10, 11], night: true, look: { len: 24, span: 2.0, chord: 0.26, color: '#7d766c', wing: '#6c655c', head: '#7d766c', tail: '#6c655c' } },
+        { name: 'Bar-headed geese', kind: 'vee', where: ['southasia', 'eastasia'], w: 1, months: [3, 4, 10, 11], look: { len: 24, span: 2.0, chord: 0.26, color: '#a9a69e', wing: '#8f8b83', head: '#f2efe6', tail: '#8f8b83' } },
+        { name: 'Straw-necked ibis', kind: 'vee', where: ['australia'], w: 0.9, look: { len: 26, span: 1.9, chord: 0.24, color: '#2a2e2a', wing: '#2e3a34', head: '#1d1d22', tail: '#f2f0ea' } },
+
+        { name: 'Common raven', kind: 'fly', where: ['westna', 'boreal', 'northeur', 'northasia'], w: 2, look: { len: 22, span: 2.1, chord: 0.3, color: '#1d1e24', wing: '#1d1e24', head: '#1d1e24', tail: '#1d1e24', wedge: true, fingers: true } },
+        { name: 'American crow', kind: 'fly', where: ['westna', 'eastna'], w: 2, look: { len: 18, span: 2.0, chord: 0.3, color: '#1e1f24', wing: '#1e1f24', head: '#1e1f24', tail: '#1e1f24' } },
+        { name: 'Carrion crow', kind: 'fly', where: ['europe'], w: 2, look: { len: 18, span: 2.0, chord: 0.3, color: '#1e1f24', wing: '#1e1f24', head: '#1e1f24', tail: '#1e1f24' } },
+        { name: 'Pied crow', kind: 'fly', where: ['africa'], w: 2, look: { len: 19, span: 2.0, chord: 0.3, color: '#f2f0ea', wing: '#1d1d22', head: '#1d1d22', tail: '#1d1d22' } },
+        { name: 'House crow', kind: 'fly', where: ['southasia', 'seasia'], w: 2, look: { len: 17, span: 2.0, chord: 0.3, color: '#4f5054', wing: '#1f2024', head: '#1f2024', tail: '#1f2024' } },
+        { name: 'Large-billed crow', kind: 'fly', where: ['eastasia', 'northasia'], w: 2, look: { len: 19, span: 2.0, chord: 0.3, color: '#1c1d22', wing: '#1c1d22', head: '#1c1d22', tail: '#1c1d22' } },
+        { name: 'Great blue heron', kind: 'fly', where: ['westna', 'eastna', 'mexico'], w: 0.8, water: true, look: { len: 30, span: 2.0, chord: 0.3, color: '#7d8a99', wing: '#6a7787', head: '#f0eee8', tail: '#6a7787', tips: '#2a2e36' } },
+        { name: 'Grey heron', kind: 'fly', where: ['europe', 'africa', 'eastasia', 'southasia'], w: 0.8, water: true, look: { len: 30, span: 2.0, chord: 0.3, color: '#8a9096', wing: '#7a8188', head: '#f0eee8', tail: '#7a8188', tips: '#2a2e36' } },
+        { name: 'Nēnē', kind: 'fly', where: ['hawaii'], w: 1, look: { len: 22, span: 1.9, chord: 0.28, color: '#8a7f6a', wing: '#6f6553', head: '#1d1d1f', tail: '#1d1d1f' } },
+        { name: 'White-tailed tropicbird', kind: 'fly', where: ['hawaii'], w: 1.2, look: { len: 20, span: 2.4, chord: 0.24, color: '#f6f6f2', wing: '#f1f1ec', head: '#f6f6f2', tail: '#f6f6f2', tips: '#1d1d1f', streamer: true } },
+        { name: 'Gulls', kind: 'fly', where: ['*'], w: 0.5, coast: true, look: { len: 20, span: 2.4, chord: 0.24, color: '#f4f4f2', wing: '#b9c0c6', head: '#f4f4f2', tail: '#f4f4f2', tips: '#1d1d1f' } },
+
+        { name: 'Starlings', kind: 'flock', where: ['eastna', 'westna', 'europe'], w: 1.4, months: [10, 11, 12, 1, 2], many: true, look: { len: 9, span: 1.9, chord: 0.3, color: '#25252b', wing: '#2b2b33', head: '#25252b', tail: '#25252b' } },
+        { name: 'American robins', kind: 'flock', where: ['westna', 'eastna'], w: 1.2, months: WINTER_N, look: { len: 10, span: 1.8, chord: 0.3, color: '#5a5654', wing: '#4c4a49', head: '#2a2a2c', tail: '#2a2a2c' } },
+        { name: 'Snow buntings', kind: 'flock', where: ['boreal', 'northeur', 'northasia'], w: 1.4, months: [10, 11, 12, 1, 2, 3], look: { len: 8, span: 1.9, chord: 0.3, color: '#c9b9a0', wing: '#f2f0ea', head: '#f2f0ea', tail: '#2a2928', tips: '#2a2928' } },
+        { name: 'Sulphur-crested cockatoos', kind: 'flock', where: ['australia'], w: 1.6, look: { len: 18, span: 1.9, chord: 0.32, color: '#f6f5ef', wing: '#f1f0e9', head: '#f6f5ef', tail: '#f1f0e9' } },
+        { name: 'Galahs', kind: 'flock', where: ['australia'], w: 1.6, look: { len: 15, span: 1.9, chord: 0.3, color: '#9a9a9e', wing: '#9a9a9e', head: '#f0c6cf', tail: '#8a8a8e' } },
+        { name: 'Monk parakeets', kind: 'flock', where: ['southam'], w: 1.4, look: { len: 12, span: 1.8, chord: 0.28, color: '#6ab34a', wing: '#4b9a3a', head: '#c9d3c6', tail: '#6ab34a' } },
+        { name: 'Rose-ringed parakeets', kind: 'flock', where: ['southasia', 'europe'], w: 1.2, look: { len: 13, span: 1.8, chord: 0.26, color: '#6cc04a', wing: '#4fa83a', head: '#6cc04a', tail: '#6cc04a' } },
+        { name: 'Tree sparrows', kind: 'flock', where: ['eastasia', 'seasia'], w: 1.4, look: { len: 8, span: 1.8, chord: 0.32, color: '#8a6a4a', wing: '#6c513a', head: '#7a3e2a', tail: '#6c513a' } },
+        { name: 'Pacific golden-plovers', kind: 'flock', where: ['hawaii'], w: 1.6, months: [8, 9, 10, 11, 12, 1, 2, 3, 4], look: { len: 11, span: 2.1, chord: 0.24, color: '#8a7a52', wing: '#6c5f42', head: '#8a7a52', tail: '#6c5f42' } },
+
+        { name: 'Barn swallows', kind: 'swift', where: ['europe', 'eastna', 'westna', 'eastasia', 'africa'], w: 1.4, months: [4, 5, 6, 7, 8, 9], look: { len: 9, span: 2.3, chord: 0.2, color: '#1f2c4f', wing: '#1c2747', head: '#1f2c4f', tail: '#1f2c4f', forked: true } },
+        { name: 'Common swifts', kind: 'swift', where: ['europe', 'northeur', 'northasia'], w: 1.6, months: [5, 6, 7, 8], look: { len: 9, span: 2.6, chord: 0.18, color: '#2a2826', wing: '#24221f', head: '#2a2826', tail: '#2a2826', forked: true } },
+        { name: 'Violet-green swallows', kind: 'swift', where: ['westna'], w: 1.4, months: [4, 5, 6, 7, 8, 9], look: { len: 8, span: 2.3, chord: 0.2, color: '#3c6a5c', wing: '#2e3c4a', head: '#3c6a5c', tail: '#2e3c4a' } },
+        { name: 'House swifts', kind: 'swift', where: ['seasia', 'eastasia', 'africa', 'southasia'], w: 1.4, look: { len: 8, span: 2.5, chord: 0.18, color: '#2a2826', wing: '#24221f', head: '#2a2826', tail: '#2a2826' } },
+        { name: 'Welcome swallows', kind: 'swift', where: ['australia', 'nz'], w: 1.4, look: { len: 8, span: 2.3, chord: 0.2, color: '#1f2c4f', wing: '#1c2747', head: '#a8432f', tail: '#1f2c4f', forked: true } }
+    ];
+
+    const SOUTH = ['australia', 'nz', 'southam'];
+    function monthHere(p) {
+        let month = new Date().getMonth() + 1;
+        if (p.lat < 0 && !SOUTH.includes(regionOf(p))) month = ((month + 5) % 12) + 1;
+        return month;
+    }
+
+    function visitorsFor(p, night) {
+        const region = regionOf(p);
+        const month = monthHere(p);
+        const watery = elev ? elev.water : 0;
+        const s = field ? field.s : 0;
+        return VISITORS.filter(v => {
+            if (!(v.where.includes(region) || v.where[0] === '*')) return false;
+            if (v.months && !v.months.includes(month)) return false;
+            // Geese and swans move at night too; the rest only by day
+            if (night && !v.night) return false;
+            if (v.coast && watery < 0.03) return false;
+            if (v.water && watery < 0.01 && Math.random() < 0.6) return false;
+            // Small birds stay down in a gale; the soaring birds don't mind
+            if (s > 13 && (v.kind === 'flock' || v.kind === 'swift')) return false;
+            if (s > 20 && v.kind !== 'soar') return false;
+            return true;
+        });
+    }
+
+    function pickVisitor(list) {
+        const total = list.reduce((a, v) => a + v.w, 0);
+        let r = Math.random() * total;
+        for (const v of list) { r -= v.w; if (r <= 0) return v; }
+        return list[list.length - 1];
+    }
+
+    function C(h) {
+        const c = hex(h);
+        // Toward the map's colors at dusk and night
+        if (pal.dark) return rgb(mix(c, [30, 38, 56], 0.55));
+        if (pal.alt < 6) return rgb(mix(c, [120, 90, 90], 0.15));
+        return rgb(c);
+    }
+
+    let visitor = null;
+    let visitorTimer = null;
+    const forced = params.get('visit');
+
+    function scheduleVisitor(first) {
+        clearTimeout(visitorTimer);
+        if (reduceMotion) return;
+        const wait = forced ? 1500 : first ? 15000 + Math.random() * 20000 : 50000 + Math.random() * 100000;
+        visitorTimer = setTimeout(startVisitor, wait);
+    }
+
+    function startVisitor() {
+        if (document.visibilityState !== 'visible' || !field || $('scrim').classList.contains('open') || !W) { scheduleVisitor(); return; }
+        const night = pal.alt < -5;
+        const p = place || DEFAULT_PLACE;
+        let list = visitorsFor(p, night);
+        if (forced && forced !== 'any') list = VISITORS.filter(v => v.name.toLowerCase().includes(forced.toLowerCase()));
+        if (!list.length) { scheduleVisitor(); return; }
+        const sp = pickVisitor(list);
+        const k = scaleK();
+        const wv = velAt(W / 2, H / 2);
+        const v = { sp, k, t0: null, seed: Math.random() * 1000 };
+        const airspeed = { soar: 0, vee: 60, fly: 48, flock: 62, swift: 120 }[sp.kind] * k;
+        if (sp.kind === 'soar') {
+            // Circles on a thermal and drifts downwind; in still air it slides off slowly on its own
+            const ws = Math.hypot(wv[0], wv[1]);
+            v.drift = ws > 6 ? [wv[0] * 0.9, wv[1] * 0.9] : (() => { const a = Math.random() * Math.PI * 2; return [Math.cos(a) * 10 * k, Math.sin(a) * 10 * k]; })();
+            v.radius = (32 + Math.random() * 30) * k;
+            v.omega = (0.45 + Math.random() * 0.25) * (Math.random() < 0.5 ? 1 : -1);
+            v.phase = Math.random() * Math.PI * 2;
+        } else {
+            // A heading: north in spring and south in fall for migrants, otherwise anywhere
+            const month = monthHere(p);
+            let h = Math.random() * Math.PI * 2;
+            if (sp.kind === 'vee') {
+                const northward = (p.lat >= 0) === [1, 2, 3, 4, 5, 6].includes(month);
+                h = (northward ? -Math.PI / 2 : Math.PI / 2) + (Math.random() - 0.5) * 0.9;
+            }
+            // Ground track = where it points plus the wind; in a strong headwind it turns to go with it
+            let g = [Math.cos(h) * airspeed + wv[0], Math.sin(h) * airspeed + wv[1]];
+            if (Math.hypot(g[0], g[1]) < airspeed * 0.45) { h += Math.PI; g = [Math.cos(h) * airspeed + wv[0], Math.sin(h) * airspeed + wv[1]]; }
+            v.heading = h;
+            v.drift = g;
+        }
+        if (sp.kind === 'vee') {
+            const n = 5 + Math.floor(Math.random() * 9);
+            v.flock = Array.from({ length: n }, (_, i) => { const rank = Math.ceil(i / 2), side = i % 2 ? 1 : -1; return { dx: -rank * 20, dy: side * rank * 15, ph: Math.random() * 6 }; });
+        } else if (sp.kind === 'flock') {
+            const n = sp.many ? 18 + Math.floor(Math.random() * 20) : 5 + Math.floor(Math.random() * 6);
+            const spread = sp.many ? 70 : 34;
+            v.flock = Array.from({ length: n }, () => ({ dx: (Math.random() - 0.5) * spread * 1.6, dy: (Math.random() - 0.5) * spread, ph: Math.random() * 6 }));
+        } else if (sp.kind === 'swift') {
+            v.flock = Array.from({ length: 1 + Math.floor(Math.random() * 3) }, () => ({ dx: (Math.random() - 0.5) * 70, dy: (Math.random() - 0.5) * 50, ph: Math.random() * 6 }));
+        }
+        const ds = Math.hypot(v.drift[0], v.drift[1]) || 1;
+        const ux = v.drift[0] / ds, uy = v.drift[1] / ds;
+        const off = (Math.random() - 0.5) * Math.min(W, H) * 0.6;
+        if (sp.kind === 'soar') {
+            // A hawk climbing on warm air comes into view where it is: upwind of the middle, then drifts across and fades
+            const start = Math.min(W, H) * 0.3;
+            v.x0 = W / 2 - ux * start - uy * off;
+            v.y0 = H / 2 - uy * start + ux * off;
+            const reach = Math.abs(ux) * W / 2 + Math.abs(uy) * H / 2 + v.radius + 60 * k;
+            v.duration = clamp((reach + start) / ds, 20, 60);
+        } else {
+            // The rest fly in from off the upwind side, through somewhere near the middle
+            const margin = (sp.look.len * sp.look.span * 2 + 140) * k;
+            const reach = Math.abs(ux) * W / 2 + Math.abs(uy) * H / 2 + margin;
+            v.x0 = W / 2 - ux * reach - uy * off;
+            v.y0 = H / 2 - uy * reach + ux * off;
+            v.duration = Math.min(90, (2 * reach) / ds);
+        }
+        visitor = v;
+    }
+
+    function drawVisitor(t) {
+        const v = visitor;
+        if (v.t0 == null) v.t0 = t;
+        const s = (t - v.t0) / 1000;
+        if (s > v.duration) { visitor = null; scheduleVisitor(); return; }
+        const sp = v.sp, L = sp.look, k = v.k;
+        let x = v.x0 + v.drift[0] * s, y = v.y0 + v.drift[1] * s, ang = v.heading || 0;
+        const fadeIn = sp.kind === 'soar' ? 4 : 1.5;
+        const fade = Math.max(0, Math.min(1, s / fadeIn, (v.duration - s) / fadeIn));
+        if (sp.kind === 'soar') {
+            const a = v.phase + v.omega * s;
+            x += Math.cos(a) * v.radius;
+            y += Math.sin(a) * v.radius;
+            ang = a + Math.sign(v.omega) * Math.PI / 2;
+        }
+        const one = (dx, dy, phase, glide, bank, swerve) => {
+            const cs = Math.cos(ang), sn = Math.sin(ang);
+            const bx = x + (dx * cs - dy * sn) * k, by = y + (dx * sn + dy * cs) * k;
+            // Shadow on the ground first, offset from the sun
+            if (pal.alt > 0) {
+                ctx.save();
+                ctx.translate(bx + 10 * k, by + 14 * k);
+                ctx.rotate(ang + (swerve || 0));
+                ctx.scale(k, k);
+                drawBirdTop(ctx, L, phase, glide, bank, 'rgba(30,25,20,0.13)');
+                ctx.restore();
+            }
+            ctx.save();
+            ctx.translate(bx, by);
+            ctx.rotate(ang + (swerve || 0));
+            ctx.scale(k, k);
+            drawBirdTop(ctx, L, phase, glide, bank);
+            ctx.restore();
+        };
+        ctx.save();
+        ctx.globalAlpha = fade;
+        if (sp.kind === 'soar') {
+            // Mostly still wings, a few beats now and then
+            const beat = Math.sin(s * 0.3 + v.seed) > 0.85;
+            one(0, 0, beat ? s * 6 : 0, !beat, 0.25 * Math.sign(v.omega));
+        } else if (sp.kind === 'vee') {
+            for (const b of v.flock) one(b.dx, b.dy + Math.sin(s * 1.5 + b.ph) * 1.2, s * 4.2 + b.ph, false, 0);
+        } else if (sp.kind === 'flock') {
+            for (const b of v.flock) {
+                const burst = Math.sin(s * 2.4 + b.ph) > -0.3;
+                one(b.dx + Math.sin(s * 1.1 + b.ph) * 6, b.dy + Math.cos(s * 1.4 + b.ph) * 5, burst ? s * 13 + b.ph : 1.2, !burst, 0);
+            }
+        } else if (sp.kind === 'swift') {
+            for (const b of v.flock) { const sw = Math.sin(s * 2.1 + b.ph) * 0.6; one(b.dx + Math.sin(s * 1.7 + b.ph) * 30, b.dy + Math.sin(s * 2.6 + b.ph) * 22, Math.sin(s * 1.3 + b.ph) > -0.2 ? s * 15 + b.ph : 0.3, false, sw * 0.5, sw); }
+        } else {
+            one(0, 0, s * 5 + v.seed, Math.sin(s * 0.5 + v.seed) > 0.6, 0);
+        }
+        ctx.restore();
+        caption(v, x, y + (L.len * L.span * 0.5 + 22) * k + (v.flock && sp.kind !== 'swift' ? 26 * k : 0), fade);
+    }
+
+    function caption(v, x, y, fade) {
+        const a = Math.max(0, fade) * 0.65;
+        // Only while the bird is in view
+        if (a <= 0 || x < -20 || x > W + 20 || y < 0 || y > H + 40) return;
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.font = '12px "Lumios Typewriter", Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = pal.dark ? '#e9e5de' : '#3b4655';
+        ctx.fillText(v.sp.name, clamp(x, 70, W - 70), Math.min(y, H - 90));
+        ctx.restore();
+    }
+
+    // A bird seen from above, facing right. phase beats the wings; glide holds them out; bank tips them.
+    function drawBirdTop(g, L, phase, glide, bank, shadow) {
+        const n = L.len;
+        const col = c => shadow || C(c);
+        const span = n * L.span;
+        // Wings sweep in and out as they beat, so from above they seem to shorten
+        const beat = glide ? 1 : 0.62 + 0.38 * Math.cos(phase);
+        const chord = n * L.chord;
+        const root = n * 0.06;
+        for (const side of [-1, 1]) {
+            const reach = span / 2 * beat * (1 + side * (bank || 0) * 0.25);
+            const sweep = glide ? 0 : Math.sin(phase) * chord * 0.35;
+            const tipX = root - chord * 0.55 + sweep;
+            g.fillStyle = col(L.wing);
+            g.beginPath();
+            g.moveTo(root + chord * 0.45, side * n * 0.08);
+            g.quadraticCurveTo(root + chord * 0.75, side * reach * 0.45, tipX + chord * 0.15, side * reach);
+            g.lineTo(tipX - chord * 0.2, side * reach * 0.96);
+            g.quadraticCurveTo(root - chord * 0.75, side * reach * 0.4, root - chord * 0.55, side * n * 0.08);
+            g.closePath();
+            g.fill();
+            if (L.tips && !shadow) {
+                g.fillStyle = col(L.tips);
+                g.beginPath();
+                g.moveTo(tipX + chord * 0.15, side * reach);
+                g.lineTo(tipX - chord * 0.2, side * reach * 0.96);
+                g.lineTo(tipX - chord * 0.05, side * reach * 0.8);
+                g.lineTo(tipX + chord * 0.35, side * reach * 0.83);
+                g.closePath();
+                g.fill();
+            }
+            if (L.fingers && glide) {
+                g.strokeStyle = col(L.wing);
+                g.lineWidth = n * 0.035;
+                for (let f = 0; f < 4; f++) {
+                    g.beginPath();
+                    g.moveTo(tipX - chord * 0.05 + f * chord * 0.08, side * reach * 0.95);
+                    g.lineTo(tipX - chord * 0.12 + f * chord * 0.14, side * (reach + n * 0.08));
+                    g.stroke();
+                }
+            }
+        }
+        // Tail
+        g.fillStyle = col(L.tail);
+        g.beginPath();
+        const tb = -n * 0.32, te = -n * (L.streamer ? 0.95 : 0.62);
+        if (L.forked) {
+            g.moveTo(tb, -n * 0.07); g.lineTo(te, -n * 0.16); g.lineTo(te + n * 0.12, 0); g.lineTo(te, n * 0.16); g.lineTo(tb, n * 0.07);
+        } else if (L.wedge) {
+            g.moveTo(tb, -n * 0.07); g.lineTo(te + n * 0.04, -n * 0.12); g.lineTo(te - n * 0.04, 0); g.lineTo(te + n * 0.04, n * 0.12); g.lineTo(tb, n * 0.07);
+        } else if (L.streamer) {
+            g.moveTo(tb, -n * 0.06); g.lineTo(te, -n * 0.02); g.lineTo(te, n * 0.02); g.lineTo(tb, n * 0.06);
+        } else {
+            g.moveTo(tb, -n * 0.07); g.quadraticCurveTo(te, -n * 0.17, te, 0); g.quadraticCurveTo(te, n * 0.17, tb, n * 0.07);
+        }
+        g.closePath();
+        g.fill();
+        // Body and head
+        g.fillStyle = col(L.color);
+        g.beginPath();
+        g.ellipse(0, 0, n * 0.4, n * 0.1, 0, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = col(L.head);
+        g.beginPath();
+        g.ellipse(n * 0.4, 0, n * 0.11, n * 0.08, 0, 0, Math.PI * 2);
+        g.fill();
+    }
+
+    // ---------- details ----------
+
+    function openSheet(id) {
+        closeSheets();
+        $(id).classList.add('open');
+        $('scrim').classList.add('open');
+    }
+
+    function closeSheets() {
+        document.querySelectorAll('.sheet.open').forEach(s => s.classList.remove('open'));
+        $('scrim').classList.remove('open');
+    }
+
+    function fillDetails() {
+        const r = reading;
+        const p = place || DEFAULT_PLACE;
+        $('detailTitle').textContent = p.name;
+        const [, name, does] = BEAUFORT[r.b];
+        $('meaning').textContent = `${name}, force ${r.b} on the Beaufort scale. ${does}`;
+        const rows = [];
+        const when = viewT == null ? '' : ` at ${clock(viewT)}`;
+        rows.push(['Wind' + when, r.s < 0.5 ? 'calm' : fmt(r.s)]);
+        if (r.s >= 0.5) rows.push(['From', `the ${compass(r.d)}, ${Math.round(r.d)}°`]);
+        if (r.g > r.s + 0.4) rows.push(['Gusts', fmt(r.g)]);
+        const now = Date.now() / 1000;
+        const { i, f } = hourAt(viewT == null ? now : viewT);
+        const s80 = lin(wind.s80, i, f);
+        if (s80 != null) rows.push(['At 80 m up', fmt(s80)]);
+        const next = [];
+        for (let q = 0; q < wind.t.length; q++) if (wind.t[q] > now && wind.t[q] <= now + 24 * 3600 && wind.s[q] != null) next.push(q);
+        if (next.length) {
+            const hi = next.reduce((a, b) => wind.s[b] > wind.s[a] ? b : a);
+            const gi = next.reduce((a, b) => (wind.g[b] || 0) > (wind.g[a] || 0) ? b : a);
+            const lo = next.reduce((a, b) => wind.s[b] < wind.s[a] ? b : a);
+            rows.push(['Strongest', `${fmt(wind.s[hi])}, ${whenWords(wind.t[hi]).replace('around ', '')}`]);
+            if (wind.g[gi] != null) rows.push(['Biggest gust', `${fmt(wind.g[gi])}, ${whenWords(wind.t[gi]).replace('around ', '')}`]);
+            rows.push(['Calmest', `${fmt(wind.s[lo])}, ${whenWords(wind.t[lo]).replace('around ', '')}`]);
+        }
+        if (wind.cur && wind.cur.temp != null && viewT == null) rows.push(['Temperature', imperial ? `${Math.round(wind.cur.temp * 9 / 5 + 32)}°F` : `${Math.round(wind.cur.temp)}°C`]);
+        if (field && field.cloud != null) rows.push(['Cloud cover', `${Math.round(field.cloud)}%`]);
+        const dl = $('facts');
+        dl.innerHTML = '';
+        for (const [kk, vv] of rows) {
+            const dt = document.createElement('dt'); dt.textContent = kk;
+            const dd = document.createElement('dd'); dd.textContent = vv;
+            dl.append(dt, dd);
+        }
+        drawChart();
+        $('units').textContent = `Show ${UNITS[UNIT_ORDER[(UNIT_ORDER.indexOf(unit) + 1) % UNIT_ORDER.length]].label}`;
+        let about = 'Wind at 10 m above the ground from the weather model Open-Meteo picks for this place (in the US, NOAA’s HRRR at 3 km; in Europe, DWD’s ICON). ';
+        about += `The lines follow the model’s wind on a grid of points 15 km apart around ${p.name}, and the map covers about ${Math.round(Math.min(W, H) * kmPerPx)} by ${Math.round(Math.max(W, H) * kmPerPx)} km, north up. `;
+        about += 'Gusts sweep across as brighter lines, and cloud shadows ride the wind higher up. The land is drawn from Copernicus elevation data. ';
+        if (!wind.grid) about += 'The grid couldn’t be loaded this time, so the lines all follow the wind at the place itself. ';
+        about += 'Drag along the bottom of the screen to see the wind from 12 hours ago to a day and a half ahead.';
+        $('about').textContent = about;
+    }
+
+    function drawChart() {
+        const svg = $('chart');
+        svg.innerHTML = '';
+        if (!wind || !wind.t.length) return;
+        const now = Date.now() / 1000;
+        const w = svg.clientWidth || 320, h = svg.clientHeight || 190;
+        svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+        const t0 = Math.max(wind.t[0], now - SPAN_BACK), t1 = Math.min(wind.t[wind.t.length - 1], now + SPAN_AHEAD);
+        const pts = wind.t.map((t, k) => ({ t, s: wind.s[k], g: wind.g[k], d: wind.d[k] })).filter(q => q.t >= t0 && q.t <= t1 && q.s != null);
+        if (pts.length < 2) return;
+        const top = Math.max(5, ...pts.map(q => q.g || q.s)) * 1.1;
+        const pad = { l: 30, r: 6, t: 26, b: 20 };
+        const X = t => pad.l + (w - pad.l - pad.r) * (t - t0) / (t1 - t0);
+        const Y = v => pad.t + (h - pad.t - pad.b) * (1 - Math.min(v, top) / top);
+        const ns = 'http://www.w3.org/2000/svg';
+        const el = (name, attrs) => { const e = document.createElementNS(ns, name); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.append(e); return e; };
+        // Gridlines in the chosen unit
+        const kU = UNITS[unit].k;
+        const stepU = [1, 2, 5, 10, 20, 50].find(v => top * kU / v <= 5) || 50;
+        for (let u = stepU; u < top * kU; u += stepU) {
+            el('line', { x1: pad.l, x2: w - pad.r, y1: Y(u / kU), y2: Y(u / kU), stroke: '#c9d2dc', 'stroke-width': 1 });
+            const tx = el('text', { x: pad.l - 5, y: Y(u / kU) + 4, 'font-size': 10.5, fill: '#6a7684', 'text-anchor': 'end' });
+            tx.textContent = u;
+        }
+        // Gusts band
+        let d = '';
+        pts.forEach((q, k) => { d += (k ? 'L' : 'M') + X(q.t).toFixed(1) + ' ' + Y(q.g == null ? q.s : q.g).toFixed(1); });
+        for (let k = pts.length - 1; k >= 0; k--) d += 'L' + X(pts[k].t).toFixed(1) + ' ' + Y(pts[k].s).toFixed(1);
+        el('path', { d: d + 'Z', fill: '#5b6878', 'fill-opacity': 0.2 });
+        // Wind, solid before now and dashed after
+        const line = (list, attrs) => {
+            let dd = '';
+            for (const q of list) dd += (dd ? 'L' : 'M') + X(q.t).toFixed(1) + ' ' + Y(q.s).toFixed(1);
+            if (dd) el('path', Object.assign({ d: dd, fill: 'none', 'stroke-linejoin': 'round' }, attrs));
+        };
+        const before = pts.filter(q => q.t <= now + 3600), after = pts.filter(q => q.t >= now - 3600);
+        line(before.filter(q => q.t <= now).concat(after.slice(0, 1)), { stroke: '#2b3440', 'stroke-width': 2 });
+        line(after, { stroke: '#5b6878', 'stroke-width': 1.6, 'stroke-dasharray': '4 4' });
+        el('line', { x1: X(now), x2: X(now), y1: pad.t, y2: h - pad.b, stroke: '#2b3440', 'stroke-opacity': 0.35, 'stroke-dasharray': '2 3' });
+        if (viewT != null) el('line', { x1: X(viewT), x2: X(viewT), y1: pad.t, y2: h - pad.b, stroke: '#b2553a', 'stroke-opacity': 0.6 });
+        // Arrows along the top: where the air goes, every three hours
+        for (const q of pts) {
+            const hr = localDate(q.t).getUTCHours();
+            if (hr % 3 || q.d == null) continue;
+            const a = (q.d + 180) % 360;
+            const g = el('g', { transform: `translate(${X(q.t).toFixed(1)} 12) rotate(${a})`, opacity: q.s < 0.5 ? 0.25 : 0.75 });
+            const pth = document.createElementNS(ns, 'path');
+            pth.setAttribute('d', 'M0 -6 L3.6 4 L0 2 L-3.6 4 Z');
+            pth.setAttribute('fill', '#2b3440');
+            g.append(pth);
+        }
+        // Days
+        const off = wind.offset;
+        for (let day = Math.ceil((t0 + off) / 86400) * 86400 - off; day < t1; day += 86400) {
+            el('line', { x1: X(day), x2: X(day), y1: h - pad.b, y2: h - pad.b + 4, stroke: '#9aa6b4' });
+            const label = el('text', { x: X(day) + 3, y: h - 5, 'font-size': 11, fill: '#5b6878' });
+            label.textContent = new Date((day + off) * 1000).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+        }
+        const u = el('text', { x: 2, y: pad.t - 4, 'font-size': 10.5, fill: '#6a7684' });
+        u.textContent = UNITS[unit].label;
+    }
+
+    // ---------- the place picker ----------
+
+    const results = new Map();
+    let searchTimer = null;
+
+    function recent() { return store.get('wind-recent') || [DEFAULT_PLACE]; }
+    function remember(p) {
+        if (p.here) return;
+        const list = recent().filter(q => kmBetween(q, p) > 2);
+        list.unshift({ name: p.name, where: p.where, lat: p.lat, lon: p.lon, country: p.country });
+        store.set('wind-recent', list.slice(0, 10));
+    }
+
+    function placeButton(p, onPick) {
+        const b = document.createElement('button');
+        if (place && !place.here && !p.here && kmBetween(place, p) < 2) b.className = 'current';
+        const name = document.createElement('span'); name.className = 'name'; name.textContent = p.name;
+        const meta = document.createElement('span'); meta.className = 'meta'; meta.textContent = p.where || '';
+        b.append(name, meta);
+        b.addEventListener('click', () => { closeSheets(); (onPick || choose)(p); });
+        return b;
+    }
+
+    function hint(text, cls) {
+        const el = document.createElement('p');
+        el.className = cls || 'hint';
+        el.textContent = text;
+        return el;
+    }
+
+    function renderList() {
+        const list = $('list');
+        list.innerHTML = '';
+        const text = $('search').value.trim();
+        if (!text) {
+            list.append(hint('Recent', 'section'));
+            for (const p of recent()) list.append(placeButton(p));
+            return;
+        }
+        if (text.length < 2) return;
+        const key = text.toLowerCase();
+        if (!results.has(key)) {
+            list.append(hint('Looking…'));
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(async () => {
+                try {
+                    const raw = await getJSON(`${GEO_API}?name=${encodeURIComponent(text)}&count=12&language=en&format=json`, 'The place search');
+                    results.set(key, (raw.results || []).map(r => ({
+                        name: r.name,
+                        where: [r.admin1, r.country_code === 'US' ? '' : r.country].filter(Boolean).join(', '),
+                        lat: r.latitude, lon: r.longitude, country: r.country_code
+                    })));
+                } catch (e) {
+                    results.set(key, null);
+                    setTimeout(() => results.delete(key), 20000);
+                }
+                if ($('search').value.trim().toLowerCase() === key) renderList();
+            }, 350);
+            return;
+        }
+        const found = results.get(key);
+        if (found === null) { list.append(hint('The place search couldn’t be reached just now.')); return; }
+        if (!found.length) { list.append(hint('Nothing by that name. Try a nearby town or city.')); return; }
+        for (const p of found) list.append(placeButton(p));
+    }
+
+    function locate() {
+        return new Promise((resolve, reject) => {
+            if (!navigator.geolocation) { reject(new Error('no location')); return; }
+            navigator.geolocation.getCurrentPosition(
+                pos => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+                reject,
+                { maximumAge: 20 * 60000, timeout: 15000, enableHighAccuracy: false }
+            );
+        });
+    }
+
+    async function nameFor(pt) {
+        try {
+            const raw = await getJSON(`${REVERSE_API}?lat=${pt.lat.toFixed(4)}&lon=${pt.lon.toFixed(4)}&lang=en`, 'The place search');
+            const pr = ((raw.features || [])[0] || {}).properties || {};
+            return { name: pr.city || pr.town || pr.village || pr.district || pr.county || pr.name || 'Where you are', where: pr.countrycode === 'US' ? (pr.state || '') : [pr.state, pr.country].filter(Boolean).join(', '), country: pr.countrycode };
+        } catch (e) {
+            return { name: 'Where you are', where: '' };
+        }
+    }
+
+    async function followMe(quiet) {
+        const btn = $('nearMe');
+        btn.textContent = 'Finding…';
+        try {
+            const pt = await locate();
+            // The map moves when you've gone more than a couple of km
+            const same = place && place.here && kmBetween(place, pt) < 2;
+            const named = same ? place : Object.assign({ here: true }, pt, await nameFor(pt));
+            named.here = true;
+            if (!same) { named.lat = pt.lat; named.lon = pt.lon; }
+            btn.textContent = 'Where I am';
+            if (!same || !quiet) await choose(named);
+            else load(true);
+        } catch (e) {
+            btn.textContent = 'Where I am';
+            if (!quiet) { openSheet('picker'); renderList(); $('list').prepend(hint('Couldn’t get your location. Check that location is allowed for this app.')); }
+            else if (place) load(true);
+        }
+    }
+
+    // ---------- loading ----------
+
+    let loadToken = 0;
+
+    function placeFromHash() {
+        const h = decodeURIComponent(location.hash.slice(1));
+        if (h === 'here') return { here: true };
+        const m = h.match(/^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:\/(.+))?$/);
+        if (!m) return null;
+        const lat = +m[1], lon = +m[2];
+        if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+        return { lat, lon, name: m[3] || null };
+    }
+
+    function hashFor(p) { return p.here ? '#here' : `#${p.lat.toFixed(4)},${p.lon.toFixed(4)}/${encodeURIComponent(p.name)}`; }
+
+    async function choose(p) {
+        place = p;
+        if (location.hash !== hashFor(p)) history.replaceState(null, '', hashFor(p));
+        store.set('wind-place', p);
+        remember(p);
+        visitor = null;
+        viewT = null;
+        await load(false);
+        scheduleVisitor(true);
+    }
+
+    async function load(quiet) {
+        const token = ++loadToken;
+        const p = place;
+        const key = 'wind-last-' + placeKey(p);
+        if (!quiet) {
+            const cached = store.get(key);
+            wind = cached && cached.wind;
+            elev = store.get('wind-elev-' + placeKey(p));
+            reading = wind ? buildReading() : null;
+            document.body.classList.toggle('loading', !reading);
+            if (!reading) { $('note').textContent = ''; $('source').textContent = ''; }
+            renderText();
+            paint();
+        }
+        const [wi, el] = await Promise.allSettled([loadWind(p), elev ? Promise.resolve(elev) : loadElevation(p)]);
+        if (token !== loadToken) return;
+        if (wi.status === 'fulfilled') { wind = wi.value; store.set(key, { wind }); }
+        if (el.status === 'fulfilled') elev = el.value;
+        reading = wind ? buildReading() : null;
+        document.body.classList.remove('loading');
+        if (!reading) {
+            $('speed').textContent = '';
+            $('fromText').textContent = '';
+            $('arrow').style.display = 'none';
+            $('note').textContent = 'Couldn’t reach the wind data just now. It loads when you’re back online.';
+            $('source').textContent = '';
+        } else {
+            renderText();
+            $('source').textContent = wi.status === 'fulfilled' ? '' : 'Couldn’t reach the weather data just now, so this is from the last time it loaded.';
+        }
+        paint();
+    }
+
+    function backToNow() {
+        clearTimeout(returnTimer);
+        if (viewT == null) return;
+        viewT = null;
+        reading = buildReading();
+        renderText();
+        paint();
+    }
+
+    // ---------- wiring ----------
+
+    $('placeBtn').addEventListener('click', e => { e.stopPropagation(); openSheet('picker'); renderList(); });
+    $('changePlace').addEventListener('click', () => { openSheet('picker'); renderList(); });
+    $('refresh').addEventListener('click', () => { closeSheets(); place.here ? followMe(true) : load(true); });
+    $('units').addEventListener('click', () => {
+        unit = UNIT_ORDER[(UNIT_ORDER.indexOf(unit) + 1) % UNIT_ORDER.length];
+        store.set('wind-unit', unit);
+        renderText();
+        fillDetails();
+        drawScene();
+    });
+    $('search').addEventListener('input', renderList);
+    $('nearMe').addEventListener('click', () => { closeSheets(); followMe(false); });
+    document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
+    $('scrim').addEventListener('click', closeSheets);
+    const showDetails = () => { if (reading && wind) { fillDetails(); openSheet('details'); } };
+    canvas.addEventListener('click', showDetails);
+    $('speed').addEventListener('click', showDetails);
+    $('alert').addEventListener('click', showDetails);
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') closeSheets();
+        // Arrow keys step through the hours
+        if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && wind && !$('scrim').classList.contains('open')) {
+            const now = Date.now() / 1000;
+            const base = viewT == null ? Math.round(now / 3600) * 3600 : viewT;
+            const t = clamp(base + (e.key === 'ArrowRight' ? 3600 : -3600), now - SPAN_BACK, now + SPAN_AHEAD);
+            viewT = Math.abs(t - now) < 1800 ? null : t;
+            reading = buildReading(); renderText(); drawScene(); seedWeather(); drawStrip();
+        }
+    });
+
+    // The day strip: press and drag
+    const strip = $('strip');
+    let scrubbing = false;
+    strip.addEventListener('pointerdown', e => {
+        if (!wind) return;
+        scrubbing = true;
+        clearTimeout(returnTimer);
+        strip.setPointerCapture(e.pointerId);
+        setViewFromStrip(e.clientX);
+    });
+    strip.addEventListener('pointermove', e => { if (scrubbing) setViewFromStrip(e.clientX); });
+    const endScrub = () => {
+        if (!scrubbing) return;
+        scrubbing = false;
+        // After a while, back to now
+        clearTimeout(returnTimer);
+        if (viewT != null) returnTimer = setTimeout(backToNow, 45000);
+    };
+    strip.addEventListener('pointerup', endScrub);
+    strip.addEventListener('pointercancel', endScrub);
+    strip.addEventListener('dblclick', backToNow);
+
+    let resizeTimer;
+    window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(paint, 120); });
+    window.addEventListener('hashchange', () => {
+        const h = placeFromHash();
+        if (!h) return;
+        if (h.here) followMe(true);
+        else if (!place || kmBetween(place, h) > 0.5) choose({ name: h.name || 'This place', where: '', lat: h.lat, lon: h.lon });
+    });
+
+    // Coming back: the wind changes and the sun moves
+    let lastCheck = Date.now();
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible' || !place) return;
+        if (viewT != null) backToNow();
+        reading = wind ? buildReading() : null;
+        renderText();
+        paint();
+        if (Date.now() - lastCheck > 15 * 60000) { lastCheck = Date.now(); place.here ? followMe(true) : load(true); }
+    });
+    // Every minute the words and field follow the clock; every 5 the light; every 30 new data
+    let minuteCount = 0;
+    setInterval(() => {
+        if (document.visibilityState !== 'visible' || !wind) return;
+        minuteCount++;
+        if (Date.now() - lastCheck > 30 * 60000) { lastCheck = Date.now(); place.here ? followMe(true) : load(true); return; }
+        if (viewT == null) { reading = buildReading(); renderText(); }
+        if (minuteCount % 5 === 0) { drawScene(); drawStrip(); }
+    }, 60000);
+
+    // Start: a place in the link, else the last place, else Medford
+    const fromHash = placeFromHash();
+    const saved = store.get('wind-place');
+    if (fromHash && fromHash.here || (!fromHash && saved && saved.here)) {
+        place = saved && saved.here ? saved : Object.assign({}, DEFAULT_PLACE, { here: true, name: 'Where you are', where: '' });
+        load(false);
+        followMe(true);
+    } else if (fromHash) {
+        const known = recent().find(q => kmBetween(q, fromHash) < 1);
+        choose(known || { name: fromHash.name || 'This place', where: '', lat: fromHash.lat, lon: fromHash.lon });
+    } else {
+        choose(saved || DEFAULT_PLACE);
+    }
+    scheduleVisitor(true);
+
+    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+}
+</script>
+</body>
+</html>
